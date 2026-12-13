@@ -1,0 +1,314 @@
+/* ============================================================
+   UI helpers & shared components
+   ============================================================ */
+(function () {
+  const SN = window.SN = window.SN || {};
+  const data = SN.data;
+
+  SN.esc = function (s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
+  };
+
+  SN.qs = (sel, root) => (root || document).querySelector(sel);
+  SN.qsa = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+
+  SN.num = function (n) {
+    if (n == null) return '—';
+    if (n >= 10000) return (n / 10000).toFixed(1).replace(/\.0$/, '') + ' 万';
+    return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  };
+
+  SN.date = function (s) {
+    if (!s) return '—';
+    return String(s).slice(0, 10).replace(/-/g, '.');
+  };
+
+  SN.score = function (up, down) {
+    const u = Number(up) || 0;
+    const d = Number(down) || 0;
+    return 12.5 * (u - d) / (u + d + 15);
+  };
+
+  SN.statusOf = function (up, down) {
+    const votes = (Number(up) || 0) + (Number(down) || 0);
+    const s = SN.score(up, down);
+    if (votes < 5) return { label: '新稿', tone: 'ink', cls: 'badge--ink', score: s };
+    if (s > 8) return { label: '精品', tone: 'gold', cls: 'badge--gold', score: s };
+    if (s < -8) return { label: '锁定', tone: 'danger', cls: 'badge', score: s };
+    if (s < -5) return { label: '预警', tone: 'warn', cls: 'badge', score: s };
+    return { label: '正常', tone: 'ink', cls: 'badge--ink', score: s };
+  };
+
+  SN.zone = function (key) {
+    return data.zones.find((z) => z.key === key) || data.zones[0];
+  };
+
+  SN.article = function (id) {
+    return data.articles.find((a) => a.id === id || a.no === id);
+  };
+
+  SN.articleHref = function (a) {
+    return 'article.html?id=' + encodeURIComponent(a.id);
+  };
+
+  /* ---------- icons ---------- */
+  const paths = {
+    search: '<circle cx="11" cy="11" r="6.2"/><path d="M15.6 15.6 20 20"/>',
+    bell: '<path d="M6.5 17h11l-1.2-2.2V10a4.3 4.3 0 1 0-8.6 0v4.8L6.5 17Z"/><path d="M10 19.2a2 2 0 0 0 4 0"/>',
+    upload: '<path d="M12 16V4"/><path d="m7.5 8.5 4.5-4.5 4.5 4.5"/><path d="M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15"/>',
+    arrow: '<path d="M4 12h15"/><path d="m14 7 5 5-5 5"/>',
+    arrowUp: '<path d="M12 19V5"/><path d="m6.5 10.5 5.5-5.5 5.5 5.5"/>',
+    arrowDown: '<path d="M12 5v14"/><path d="m6.5 13.5 5.5 5.5 5.5-5.5"/>',
+    chevron: '<path d="m8 10 4 4 4-4"/>',
+    close: '<path d="m6 6 12 12M18 6 6 18"/>',
+    menu: '<path d="M3.5 7h17M3.5 12h17M3.5 17h17"/>',
+    bookmark: '<path d="M7 4.5h10v16l-5-3.4-5 3.4z"/>',
+    clock: '<circle cx="12" cy="12" r="8.2"/><path d="M12 7.5V12l3 2"/>',
+    user: '<circle cx="12" cy="8" r="3.4"/><path d="M5 20c0-3.4 3.1-5.6 7-5.6s7 2.2 7 5.6"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l1.7-1.3-2-3.4-2 .8a7 7 0 0 0-2-1.2L14.3 3h-4.6l-.3 2.7a7 7 0 0 0-2 1.2l-2-.8-2 3.4L3.1 10.8A7 7 0 0 0 3 12a7 7 0 0 0 .1 1.2l-1.7 1.3 2 3.4 2-.8a7 7 0 0 0 2 1.2l.3 2.7h4.6l.3-2.7a7 7 0 0 0 2-1.2l2 .8 2-3.4-1.7-1.3A7 7 0 0 0 19 12Z"/>',
+    mail: '<rect x="3.5" y="5.5" width="17" height="13" rx="1.5"/><path d="m4.5 7 7.5 6 7.5-6"/>',
+    heart: '<path d="M12 20s-7.5-4.4-7.5-10A4.2 4.2 0 0 1 12 7.2 4.2 4.2 0 0 1 19.5 10c0 5.6-7.5 10-7.5 10Z"/>',
+    comment: '<path d="M4 5.5h16v10H9l-5 4z"/>',
+    eye: '<path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.2"/>',
+    lock: '<rect x="5.5" y="10" width="13" height="9.5" rx="1"/><path d="M8.5 10V7.5a3.5 3.5 0 0 1 7 0V10"/>',
+    check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    filter: '<path d="M4 6h16M7 12h10M10 18h4"/>',
+    external: '<path d="M14 4h6v6"/><path d="m20 4-9 9"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/>',
+    flag: '<path d="M6 20V4h11l-2.2 4L17 12H6"/>',
+    edit: '<path d="M4 20h4L20 8l-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/>',
+    trash: '<path d="M4 7h16M9 7V4.5h6V7M7 7l1 13h8l1-13"/>',
+    download: '<path d="M12 4v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M5 20h14"/>',
+    calendar: '<rect x="4" y="5.5" width="16" height="14.5" rx="1"/><path d="M4 9.5h16M8 3.5v4M16 3.5v4"/>',
+    chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+    folder: '<path d="M3.5 6.5h6l2 2h9v10h-17z"/>',
+    users: '<circle cx="9" cy="8.5" r="3"/><path d="M3.5 19c0-3 2.5-4.8 5.5-4.8s5.5 1.8 5.5 4.8"/><path d="M15.5 6.2a3 3 0 0 1 0 5.6M17 14.8c2.1.5 3.5 1.9 3.5 4.2"/>',
+    shield: '<path d="M12 3.5 19 6v6c0 4.2-3 7-7 8.5-4-1.5-7-4.3-7-8.5V6z"/>',
+    file: '<path d="M6 3.5h8l4 4v13H6z"/><path d="M14 3.5v4h4"/><path d="M9 12h6M9 15.5h6"/>',
+    layers: '<path d="m12 3.5 8 4.5-8 4.5-8-4.5z"/><path d="m4 12 8 4.5 8-4.5"/><path d="m4 16 8 4.5 8-4.5"/>',
+    message: '<path d="M4 4.5h16v11H9l-5 4z"/>',
+    audit: '<path d="M5 3.5h14v17H5z"/><path d="M8.5 8h7M8.5 12h7M8.5 16h4"/>',
+    role: '<circle cx="12" cy="7.5" r="3"/><path d="M5.5 20c0-3.2 2.9-5.2 6.5-5.2s6.5 2 6.5 5.2"/><path d="m17 3 2 2 3-3"/>',
+    logout: '<path d="M9 4H5v16h4"/><path d="M14 8l4 4-4 4M8 12h10"/>',
+    menuDots: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'
+  };
+
+  SN.icon = function (name, cls) {
+    return '<svg class="' + (cls || '') + '" viewBox="0 0 24 24" aria-hidden="true">' + (paths[name] || '') + '</svg>';
+  };
+
+  SN.avatar = function (name, color, size) {
+    const cls = 'avatar ' + (color || '') + (size ? ' avatar--' + size : '');
+    const txt = String(name || '?').slice(0, 1);
+    return '<span class="' + cls + '" aria-hidden="true">' + SN.esc(txt) + '</span>';
+  };
+
+  SN.zoneTag = function (key) {
+    const z = SN.zone(key);
+    return '<span class="zone-tag ' + z.key.toLowerCase() + '"><b>' + z.key + '</b>' + SN.esc(z.name) + '</span>';
+  };
+
+  SN.statusBadge = function (label) {
+    if (label === '精品') return '<span class="badge badge--gold">精品</span>';
+    if (label === '预警') return '<span class="badge">预警</span>';
+    if (label === '锁定') return '<span class="badge">锁定</span>';
+    if (label === '待审核') return '<span class="badge badge--ink">待审核</span>';
+    return '<span class="badge badge--ink">正常</span>';
+  };
+
+  /* ---------- header ---------- */
+  const nav = [
+    ['library.html', '文献库', 'library'],
+    ['journals.html', '季刊', 'journals'],
+    ['channel.html', '频道', 'channel'],
+    ['debate.html', '论战大厅', 'debate'],
+    ['about.html', '关于', 'about']
+  ];
+
+  SN.renderHeader = function (active) {
+    const top = '<div class="topline"><div class="container topline-inner"><div class="ticker"><span class="dot"></span><span class="label">征稿</span><p>2027 春季刊「传承与误读」正在征稿，2027.01.20 截止 · <a href="journals.html">查看要求</a></p></div><div class="topline-links"><span class="prototype-tag">DESIGN PROTOTYPE</span><a class="hide-sm" href="review.html">评审索引</a><span class="sep hide-sm"></span><a class="hide-sm" href="about.html#scoring">评分规则</a><span class="sep hide-sm"></span><a href="admin/index.html">管理后台</a></div></div></div>';
+    const links = nav.map(([href, label, key]) =>
+      '<a href="' + href + '"' + (active === key ? ' aria-current="page"' : '') + '>' + label + '</a>'
+    ).join('');
+    const header = '<header class="masthead"><div class="container masthead-inner">' +
+      '<a class="brand" href="index.html" aria-label="Super Nature 首页"><span class="brand-seal">SN</span><span class="brand-text"><strong>SUPER NATURE</strong><em>虚构设定文献库 · EST. 2024</em></span></a>' +
+      '<nav class="main-nav" aria-label="主导航">' + links + '</nav>' +
+      '<form class="head-search" action="search.html" role="search"><svg class="icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.2"/><path d="M15.6 15.6 20 20"/></svg><input name="q" placeholder="搜标题、作者、编号…" aria-label="搜索"><button type="submit">检索</button></form>' +
+      '<div class="head-actions">' +
+        '<a class="btn btn--accent hide-sm" href="publish.html">' + SN.icon('upload') + '投稿</a>' +
+        '<a class="icon-btn" href="mailbox.html" aria-label="消息通知">' + SN.icon('bell') + '<span class="badge-dot"></span></a>' +
+        '<div class="usermenu"><button class="user-chip" type="button" aria-haspopup="true">' + SN.avatar('用户10086', 'c1', 'sm') + '<span>用户10086</span>' + SN.icon('chevron') + '</button>' +
+          '<div class="menu-pop"><div class="menu-head"><strong>用户10086</strong><span>本尊身份 · 管理员</span></div>' +
+          '<a class="menu-link" href="profile.html">' + SN.icon('user') + '个人主页</a>' +
+          '<a class="menu-link" href="identities.html">' + SN.icon('layers') + '身份管理</a>' +
+          '<a class="menu-link" href="favorites.html">' + SN.icon('bookmark') + '收藏夹</a>' +
+          '<a class="menu-link" href="history.html">' + SN.icon('clock') + '浏览历史</a>' +
+          '<div class="menu-label">ACCOUNT</div>' +
+          '<a class="menu-link" href="settings.html">' + SN.icon('settings') + '设置</a>' +
+          '<button class="menu-link" type="button" data-action="logout">' + SN.icon('logout') + '退出登录</button></div></div>' +
+        '<button class="icon-btn menu-btn" type="button" data-action="menu" aria-label="菜单">' + SN.icon('menu') + '</button>' +
+      '</div></div>' +
+      '<nav class="mobile-nav" hidden aria-label="移动导航">' + links + '<a href="publish.html">投稿</a><a href="admin/index.html">管理后台</a></nav></header>';
+    return top + header;
+  };
+
+  SN.renderFooter = function () {
+    return '<footer class="site-foot"><div class="container"><div class="foot-main">' +
+      '<div><div class="foot-brand"><span class="brand-seal">SN</span><strong>SUPER NATURE</strong></div><p class="foot-intro">为虚构世界建立可引用的坐标。一个由作者、读者与编辑共同维护的虚构设定文献库。</p><p class="foot-fictional">本站所有文章、期刊、身份与事件均为虚构设计示例，仅用于网站原型评审，不构成真实出版物或学术记录。</p></div>' +
+      '<div class="foot-col"><h4>探索</h4><a href="library.html">文献库</a><a href="journals.html">季刊</a><a href="channel.html">频道</a><a href="debate.html">论战大厅</a></div>' +
+      '<div class="foot-col"><h4>参与</h4><a href="publish.html">投稿</a><a href="identities.html">身份管理</a><a href="favorites.html">收藏夹</a><a href="history.html">浏览历史</a></div>' +
+      '<div class="foot-col"><h4>关于</h4><a href="about.html">关于本站</a><a href="about.html#scoring">评分规则</a><a href="about.html#faq">常见问题</a><a href="admin/index.html">管理后台</a></div>' +
+      '</div><div class="foot-bottom"><span>© 2024–2026 Super Nature · 虚构设定文献库 · 设计原型 v3</span><span class="fb-links"><a href="review.html">评审索引</a><a href="about.html#privacy">隐私</a><a href="about.html#terms">使用条款</a><a href="about.html#contact">联系编辑部</a></span></div></div></footer>';
+  };
+
+  /* ---------- article row ---------- */
+  SN.articleRow = function (a, index, opts) {
+    opts = opts || {};
+    const status = SN.statusOf(a.up, a.down);
+    const s = status.score;
+    const abs = a.abstract || '';
+    const compact = opts.compact;
+    const z = SN.zone(a.zone);
+    const no = index != null ? String(index).padStart(2, '0') : a.no;
+    return '<article class="article-row' + (compact ? ' article-row--compact' : '') + '" style="--zone-ink:var(--' + z.color + ')">' +
+      '<div class="article-row__no">' + (opts.showNo === false ? '·' : no) + '</div>' +
+      '<div class="article-row__main"><div class="article-row__kicker">' + SN.zoneTag(a.zone) +
+        (a.journal ? '<span class="badge badge--gold">' + SN.esc(a.journal) + '</span>' : '') +
+        '<span>' + SN.date(a.date) + '</span><span>·</span><span>' + SN.num(a.views) + ' 阅读</span></div>' +
+      '<h3 class="article-row__title"><a href="' + SN.articleHref(a) + '">' + SN.esc(a.title) + '</a></h3>' +
+      '<p class="article-row__abs">' + SN.esc(abs) + '</p>' +
+      '<div class="article-row__foot"><a class="article-row__author" href="profile.html">' + SN.avatar(a.author.name, a.author.color, 'sm') + '<span>' + SN.esc(a.author.name) + '</span><span class="dim">' + (a.author.kind === 'virtual' ? '虚拟身份' : '本尊') + '</span></a>' +
+        '<span>' + a.tags.slice(0, 2).map((t) => '<span class="tag">' + SN.esc(t) + '</span>').join(' ') + '</span>' +
+        '<span>' + SN.icon('comment') + ' ' + (a.comments || 0) + '</span></div></div>' +
+      '<div class="article-row__side"><div class="article-row__score">' + s.toFixed(1) + '<small> 分</small></div><div class="article-row__votes">' + a.up + ' 赞 · ' + a.down + ' 踩</div><div class="article-row__tag">' + SN.statusBadge(status.label) + '</div></div>' +
+      '</article>';
+  };
+
+  /* ---------- journal cover ---------- */
+  SN.cover = function (j) {
+    return '<div class="cover" style="--c1:' + j.colors[0] + ';--c2:' + j.colors[1] + '">' +
+      '<div class="cover__top"><span>' + SN.esc(j.season) + '</span><span class="cover__mark">SN</span></div>' +
+      '<span class="cover__issue">' + j.issue.replace(/[^0-9]/g, '').padStart(2, '0') + '</span>' +
+      '<div class="cover__body"><span class="cover__title">' + SN.esc(j.theme) + '</span><span class="cover__sub">' + SN.esc(j.en) + '</span><span class="cover__rule"></span></div>' +
+      '<div class="cover__foot"><span>' + SN.esc(j.issue) + '</span><span>' + j.pages + ' PAGES</span></div></div>';
+  };
+
+  SN.issueCard = function (j) {
+    return '<a class="issue-card" href="journal.html?id=' + j.id + '">' + SN.cover(j) +
+      '<div class="issue-card__meta"><h3>' + SN.esc(j.season) + ' · ' + SN.esc(j.theme) + '</h3><p>' + SN.esc(j.intro) + '</p>' +
+      '<div class="meta-row"><span>' + SN.esc(j.issue) + '</span><span>' + j.articles.length + ' 篇文章</span><span>' + SN.date(j.date) + '</span></div></div></a>';
+  };
+
+  /* ---------- pagination ---------- */
+  SN.pagination = function (total, current, pages) {
+    let html = '<div class="pagination">';
+    html += '<button class="page-btn" disabled>' + SN.icon('chevron') + '</button>';
+    for (let i = 1; i <= Math.min(pages || 5, 7); i++) {
+      html += '<button class="page-btn' + (i === current ? ' is-current' : '') + '">' + String(i).padStart(2, '0') + '</button>';
+    }
+    html += '<button class="page-btn">' + SN.icon('chevron') + '</button>';
+    html += '<span class="page-total">共 ' + total + ' 条 · 1 / ' + (pages || 5) + '</span></div>';
+    return html;
+  };
+
+  SN.empty = function (title, sub) {
+    return '<div class="empty"><b>' + SN.esc(title) + '</b><span>' + SN.esc(sub || '') + '</span></div>';
+  };
+
+  /* ---------- modal / login ---------- */
+  SN.modalRoot = function () {
+    let root = SN.qs('#modal-root');
+    if (!root) {
+      root = document.createElement('div');
+      root.id = 'modal-root';
+      document.body.appendChild(root);
+    }
+    return root;
+  };
+
+  SN.openModal = function (html, wide) {
+    const root = SN.modalRoot();
+    root.innerHTML = '<div class="modal-mask" data-close="1"><div class="modal' + (wide ? ' modal--wide' : '') + '" role="dialog" aria-modal="true">' +
+      '<button class="modal__close" type="button" data-close="1" aria-label="关闭">×</button>' + html + '</div></div>';
+    const mask = SN.qs('.modal-mask', root);
+    mask.addEventListener('click', (e) => { if (e.target === mask || e.target.closest('[data-close]')) SN.closeModal(); });
+    document.addEventListener('keydown', SN._escHandler = (e) => { if (e.key === 'Escape') SN.closeModal(); });
+    const first = SN.qs('input, button, select, textarea', mask);
+    if (first) setTimeout(() => first.focus(), 50);
+  };
+
+  SN.closeModal = function () {
+    const root = SN.qs('#modal-root');
+    if (root) root.innerHTML = '';
+    if (SN._escHandler) document.removeEventListener('keydown', SN._escHandler);
+  };
+
+  SN.loginHTML = function (mode) {
+    return '<h2>' + (mode === 'register' ? '创建账号' : '登录 Super Nature') + '</h2>' +
+      '<p class="m-sub">演示原型：任意账号密码均可登录，数据不会上传。</p>' +
+      '<div class="auth-tabs"><button class="' + (mode !== 'register' ? 'is-active' : '') + '" data-auth-tab="login">登录</button><button class="' + (mode === 'register' ? 'is-active' : '') + '" data-auth-tab="register">注册</button></div>' +
+      '<form class="auth-form" data-auth-form>' +
+      '<div class="field"><label>账号 / 邮箱</label><input class="input" type="text" placeholder="user10086 或 name@example.com" value="user10086"></div>' +
+      '<div class="field"><label>密码</label><input class="input" type="password" placeholder="输入密码" value="123456"></div>' +
+      (mode === 'register' ? '<div class="field"><label>昵称</label><input class="input" type="text" placeholder="你希望被怎样称呼"></div>' : '') +
+      '<div class="row-between"><label class="check"><input type="checkbox" checked> 记住我</label><a class="small" href="about.html#faq" style="color:var(--accent)">忘记密码？</a></div>' +
+      '<button class="btn btn--block" type="submit">' + (mode === 'register' ? '创建账号' : '登录') + '</button>' +
+      '<p class="tiny muted center">登录即表示同意《使用条款》与《隐私说明》</p></form>';
+  };
+
+  SN.openLogin = function (mode, onSuccess) {
+    SN.openModal(SN.loginHTML(mode || 'login'));
+    SN.qsa('[data-auth-tab]').forEach((btn) => btn.addEventListener('click', () => {
+      SN.openLogin(btn.dataset.authTab, onSuccess);
+    }));
+    const form = SN.qs('[data-auth-form]');
+    if (form) form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      SN.toast('已登录（演示）');
+      SN.closeModal();
+      const u = new URL(location.href);
+      if (u.searchParams.get('guest') === '1') {
+        u.searchParams.delete('guest');
+        location.href = u.toString();
+        return;
+      }
+      const chip = SN.qs('.user-chip');
+      if (chip) chip.innerHTML = SN.avatar('用户10086', 'c1', 'sm') + '<span>用户10086</span>' + SN.icon('chevron');
+      if (typeof onSuccess === 'function') onSuccess();
+    });
+  };
+
+  SN.toast = function (text) {
+    let wrap = SN.qs('.toast-wrap');
+    if (!wrap) {
+      wrap = document.createElement('div');
+      wrap.className = 'toast-wrap';
+      document.body.appendChild(wrap);
+    }
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.textContent = text;
+    wrap.appendChild(el);
+    setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 220); }, 2400);
+  };
+
+  /* ---------- misc ---------- */
+  SN.articleBody = function (a) {
+    if (a.body && a.body.length) {
+      return a.body.map((b) => {
+        if (b.t === 'h2') return '<h2>' + SN.esc(b.x) + '</h2>';
+        if (b.t === 'quote') return '<blockquote>' + SN.esc(b.x) + '</blockquote>';
+        if (b.t === 'fig') return '<div class="fig">' + b.x + '</div>';
+        return '<p>' + SN.esc(b.x) + '</p>';
+      }).join('');
+    }
+    return '<p>' + SN.esc(a.abstract) + '</p>' +
+      '<h2>一、问题的提出</h2><p>在虚构设定的研究中，最容易滑向两个极端：把设定当成无需解释的趣味，或把它当成可以被任意套用的规则。本文试图在两者之间找到一条更窄的路：追问设定在什么条件下能够被引用。</p>' +
+      '<p>“可引用”并不意味着它是真的，而意味着后来者可以准确地知道自己在引用什么、引用的边界在哪里、以及如果误读会发生什么。</p>' +
+      '<h2>二、边界如何被建立</h2><p>边界首先来自代价。一个能力如果不需要支付任何东西，它就无法成为叙事中的选择；一个世界如果不需要维护任何东西，它就无法产生历史。</p>' +
+      '<blockquote>设定不是名词表，而是让读者相信“做这件事要付出什么”的装置。</blockquote>' +
+      '<h2>三、结论与遗留问题</h2><p>本文不提供最终答案。它更愿意把问题留在桌面上：当越来越多的作者开始写设定集，我们是否需要一套更明确的引用伦理？</p>';
+  };
+})();

@@ -1,0 +1,89 @@
+(function () {
+  const SN = window.SN;
+
+  window.SN_PAGE = function () {
+    const main = document.getElementById('main');
+    main.innerHTML = `
+      <section class="page-head">
+        <div class="container"><p class="eyebrow">SETTINGS / 设置</p><h1 class="page-title">把这里调成你习惯的样子。</h1><p class="lead" style="margin-top:10px">账号、隐私、阅读与通知。所有改动只影响你自己。</p></div>
+      </section>
+      <div class="container settings-layout">
+        <aside class="settings-nav">
+          <a class="is-active" href="#account">账号资料</a><a href="#privacy">隐私</a><a href="#reading">阅读偏好</a><a href="#notifications">通知</a><a href="#security">安全</a><a href="#data">数据与账号</a>
+        </aside>
+        <div>
+          <section class="settings-section" id="account">
+            <h2>账号资料</h2><p class="sub">这些信息会显示在你的个人主页与文章作者栏。</p>
+            <div class="row" style="gap:18px;margin-bottom:22px">${SN.avatar('用户10086', 'c1', 'lg')}<div><button class="btn btn--ghost btn--sm">更换头像</button><p class="tiny muted" style="margin-top:6px">支持 JPG / PNG，建议 400×400。</p></div></div>
+            <div class="form-grid">
+              <div class="field"><label>昵称</label><input class="input" value="用户10086"></div>
+              <div class="field"><label>用户名 / Handle</label><input class="input" value="user10086"><span class="hint">用于个人主页地址，修改后旧链接会失效。</span></div>
+              <div class="field full"><label>个人简介</label><textarea class="textarea">写设定，也写拆设定的文章。相信虚构世界同样需要预算表和参考文献。</textarea></div>
+              <div class="field"><label>邮箱</label><input class="input" value="user10086@example.com"><span class="hint">仅用于登录与安全通知，不公开展示。</span></div>
+              <div class="field"><label>常用分区</label><select class="select"><option>A 区 · 严肃文献</option><option>C 区 · 设定分享</option><option>B 区 · 指点江山</option></select></div>
+            </div>
+          </section>
+
+          <section class="settings-section" id="privacy">
+            <h2>隐私</h2><p class="sub">控制别人能看到什么，以及站点记录什么。</p>
+            <div class="stack" style="gap:14px">
+              <label class="check"><input type="checkbox" checked>公开个人主页（所有人可见你的文章与身份）</label>
+              <label class="check"><input type="checkbox">公开收藏夹（关闭后仅自己可见）</label>
+              <label class="check"><input type="checkbox" checked>记录浏览历史（保留 90 天，可随时清空）</label>
+              <label class="check"><input type="checkbox" checked>允许其他用户给我发私信</label>
+              <label class="check"><input type="checkbox">在作者栏显示“最近活跃”状态</label>
+            </div>
+          </section>
+
+          <section class="settings-section" id="reading">
+            <h2>阅读偏好</h2><p class="sub">只影响你自己的阅读页。</p>
+            <div class="form-grid">
+              <div class="field"><label>正文字号</label><div class="radio-row"><label class="radio-pill"><input type="radio" name="size">小</label><label class="radio-pill"><input type="radio" name="size" checked>标准</label><label class="radio-pill"><input type="radio" name="size">大</label></div></div>
+              <div class="field"><label>默认排序</label><select class="select"><option>按热度</option><option>按时间</option><option>按评分</option></select></div>
+              <div class="field"><label>正文衬线</label><div class="radio-row"><label class="radio-pill"><input type="radio" name="serif" checked>宋体</label><label class="radio-pill"><input type="radio" name="serif">黑体</label></div></div>
+              <div class="field"><label>自动展开全文</label><label class="check" style="margin-top:8px"><input type="checkbox">登录后自动展开（访客仍需登录）</label></div>
+            </div>
+          </section>
+
+          <section class="settings-section" id="notifications">
+            <h2>通知</h2><p class="sub">站内通知始终保留；以下选项控制是否额外提醒。</p>
+            <div class="stack" style="gap:14px">
+              <label class="check"><input type="checkbox" checked>文章审核结果</label>
+              <label class="check"><input type="checkbox" checked>评论与回复</label>
+              <label class="check"><input type="checkbox" checked>论战 @ 与回应</label>
+              <label class="check"><input type="checkbox" checked>季刊收录与征稿</label>
+              <label class="check"><input type="checkbox">评分预警与阈值触发</label>
+              <label class="check"><input type="checkbox">每周站点摘要邮件</label>
+            </div>
+          </section>
+
+          <section class="settings-section" id="security">
+            <h2>安全</h2><p class="sub">账号安全与登录设备。</p>
+            <div class="form-grid">
+              <div class="field"><label>当前密码</label><input class="input" type="password" placeholder="••••••••"></div>
+              <div class="field"><label>新密码</label><input class="input" type="password" placeholder="至少 8 位"></div>
+            </div>
+            <div class="data-list" style="margin-top:14px"><div class="data-row"><dt>当前设备</dt><dd>Windows · Chrome · 上海（本次登录）</dd></div><div class="data-row"><dt>其他设备</dt><dd>iPhone · Safari · 3 天前</dd></div></div>
+            <div class="row" style="margin-top:12px"><button class="btn btn--ghost btn--sm">退出其他设备</button><button class="btn btn--ghost btn--sm">开启两步验证</button></div>
+          </section>
+
+          <section class="settings-section" id="data">
+            <h2>数据与账号</h2><p class="sub">导出、申诉或注销。</p>
+            <div class="data-list"><div class="data-row"><dt>导出数据</dt><dd>导出你的文章、评论、身份与收藏记录（JSON / Markdown）。<a class="text-link" href="#">申请导出</a></dd></div><div class="data-row"><dt>申诉</dt><dd>对审核、评分或社区处置有异议。<a class="text-link" href="#">提交申诉</a></dd></div><div class="data-row"><dt>注销账号</dt><dd>注销后文章保留但作者显示为“已注销”；此操作不可撤销。<a class="text-link" href="#" style="color:var(--accent)">申请注销</a></dd></div></div>
+          </section>
+
+          <div class="row" style="justify-content:flex-end;gap:8px;padding-top:6px"><button class="btn btn--ghost" data-reset>取消</button><button class="btn btn--accent" data-save>保存设置</button></div>
+        </div>
+      </div>`;
+
+    SN.qsa('.settings-nav a').forEach((a) => a.addEventListener('click', (e) => {
+      e.preventDefault();
+      const target = document.querySelector(a.getAttribute('href'));
+      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      SN.qsa('.settings-nav a').forEach((x) => x.classList.remove('is-active'));
+      a.classList.add('is-active');
+    }));
+    SN.qsa('[data-save]').forEach((b) => b.addEventListener('click', () => SN.toast('设置已保存（演示）')));
+    SN.qsa('[data-reset]').forEach((b) => b.addEventListener('click', () => SN.toast('已恢复上次保存的设置')));
+  };
+})();

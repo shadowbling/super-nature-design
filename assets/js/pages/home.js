@@ -1,0 +1,114 @@
+(function () {
+  const SN = window.SN;
+  const d = SN.data;
+
+  window.SN_PAGE = function () {
+    const featured = d.articles.filter((a) => a.status !== '待审核' && a.status !== '锁定');
+    const recs = featured.slice().sort((a, b) => SN.score(b.up, b.down) - SN.score(a.up, a.down)).slice(0, 6);
+    const latest = featured.slice().sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
+    const issue = d.journals[0];
+    const totalReads = featured.reduce((s, a) => s + a.views, 0);
+
+    const html = `
+      <section class="hero">
+        <div class="container hero-grid">
+          <div class="hero-copy">
+            <p class="eyebrow">FICTIONAL SETTING ARCHIVE · 虚构设定文献库</p>
+            <h1>为虚构世界<br>建立<em>可引用</em>的坐标。</h1>
+            <p class="lead">文学作品与影视作品中的虚幻设定，也应当有自己的设计理念、理论依据与文献脉络。在这里，作者上传设定，读者标注引用，编辑把它编成可以继续被写下去的档案。</p>
+            <form class="hero-search" action="search.html" role="search">
+              <label class="hero-search__type"><select name="type" aria-label="检索类型"><option value="all">全部</option><option value="title">标题</option><option value="author">作者</option><option value="no">文章编号</option><option value="keyword">关键词</option></select></label>
+              <input name="q" placeholder="搜一个设定、一个作者，或一段编号…" aria-label="搜索关键词">
+              <button type="submit">${SN.icon('search')}检索文献</button>
+            </form>
+            <div class="hot-keywords"><span>热门检索</span><a href="search.html?q=魔法系统">魔法系统</a><a href="search.html?q=叙事学">叙事学</a><a href="search.html?q=地底世界">地底世界</a><a href="search.html?q=魔力回路">魔力回路</a><a href="search.html?q=论战">论战</a></div>
+            <div class="hero-stats">
+              <div class="hero-stat"><b>${SN.num(12846)}</b><span>篇文献</span></div>
+              <div class="hero-stat"><b>${SN.num(2317)}</b><span>位作者</span></div>
+              <div class="hero-stat"><b>${d.journals.length + 9}</b><span>期季刊</span></div>
+              <div class="hero-stat"><b>${SN.num(totalReads + 1268000)}</b><span>累计阅读</span></div>
+            </div>
+          </div>
+          <aside class="hero-feature">
+            <div class="feature-label"><span>本期季刊 · CURRENT ISSUE</span><span>NO. 12</span></div>
+            ${SN.cover(issue)}
+            <div class="feature-caption">
+              <h3>${SN.esc(issue.theme)}</h3>
+              <p>${SN.esc(issue.intro)}</p>
+              <div class="feature-meta"><span>${SN.esc(issue.season)}</span><a class="text-link" href="journal.html?id=${issue.id}">阅读本期 ${SN.icon('arrow')}</a></div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="container home-split">
+          <div>
+            <div class="section-head">
+              <div><p class="eyebrow">RECOMMENDED</p><h2>近期推荐</h2></div>
+              <div class="side"><span class="small muted">按阅读量与评分综合推荐</span><a class="text-link" href="library.html">全部文献 ${SN.icon('arrow')}</a></div>
+            </div>
+            <div class="article-list">${recs.map((a, i) => SN.articleRow(a, i + 1)).join('')}</div>
+          </div>
+          <aside class="home-side">
+            <div class="panel">
+              <div class="side-title"><h3>最近入库</h3><span>LATEST</span></div>
+              <div class="latest-list">${latest.map((a, i) => `
+                <div class="latest-item"><span class="n">${String(i + 1).padStart(2, '0')}</span><div><h4><a href="${SN.articleHref(a)}">${SN.esc(a.title)}</a></h4><div class="m">${SN.esc(a.no)} · ${SN.zone(a.zone).name}</div></div></div>`).join('')}</div>
+            </div>
+            <div class="panel">
+              <div class="side-title"><h3>频道速递</h3><a class="text-link" href="channel.html">进入频道 ${SN.icon('arrow')}</a></div>
+              <div>${d.posts.slice(0, 3).map((p) => `
+                <div class="channel-post-row">${SN.avatar(p.author.name, p.author.color, 'sm')}<div><h4><a href="channel-post.html?id=${p.id}">${SN.esc(p.title)}</a></h4><div class="m"><span>${SN.esc(p.author.name)}</span><span>${p.comments} 回复</span></div></div></div>`).join('')}</div>
+            </div>
+            <div class="quote-block"><p>“设定不是名词表，而是让读者相信‘做这件事要付出什么’的装置。”</p><cite>—— SN-A-20261212-8F3K · 用户10086</cite></div>
+          </aside>
+        </div>
+      </section>
+
+      <section class="section--tight">
+        <div class="container">
+          <div class="section-head"><div><p class="eyebrow">FIVE ZONES</p><h2>五个分区，五种写法</h2></div><div class="side"><a class="text-link" href="library.html">进入文献库 ${SN.icon('arrow')}</a></div></div>
+          <div class="zone-index">${d.zones.map((z) => `
+            <a class="zone-row" href="library.html?zone=${z.key}" style="--zone-ink:var(--${z.color})">
+              <div class="zone-letter">${z.key}</div>
+              <div><div class="z-title"><h3>${SN.esc(z.name)}</h3><span>${SN.esc(z.en)}</span></div><p>${SN.esc(z.desc)}</p></div>
+              <div class="z-count"><b>${SN.num(z.count)}</b><span>篇文献 · 本周 +${z.week}</span></div>
+              <div class="z-go"><span class="text-link">浏览 ${SN.icon('arrow')}</span></div>
+            </a>`).join('')}</div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="container">
+          <div class="section-head"><div><p class="eyebrow">QUARTERLY</p><h2>季刊</h2></div><div class="side"><span class="small muted">最近三期</span><a class="text-link" href="journals.html">查看往期 ${SN.icon('arrow')}</a></div></div>
+          <div class="journal-strip">${d.journals.map((j) => SN.issueCard(j)).join('')}</div>
+        </div>
+      </section>
+
+      <section class="section--tight">
+        <div class="container channel-preview">
+          <div>
+            <div class="section-head"><div><p class="eyebrow">CHANNEL</p><h2>频道里，先随便聊聊</h2></div><a class="text-link" href="channel.html">全部帖子 ${SN.icon('arrow')}</a></div>
+            <p class="lead" style="margin-bottom:20px">篇幅太小、算不上文章的内容，可以发在频道：吐槽、求助、灵感、失败设定，或者一句还没想清楚的暴论。</p>
+            ${d.posts.slice(1, 4).map((p) => `
+              <div class="channel-post-row">${SN.avatar(p.author.name, p.author.color, 'sm')}<div><h4><a href="channel-post.html?id=${p.id}">${SN.esc(p.title)}</a></h4><div class="m"><span>${SN.esc(p.author.name)}</span><span>${p.views} 浏览</span><span>${p.comments} 回复</span></div></div></div>`).join('')}
+          </div>
+          <div>
+            <div class="panel" style="padding:26px">
+              <p class="eyebrow">OPEN CALL</p>
+              <h3 style="font-size:24px;margin-bottom:8px">2027 春季刊<br>「传承与误读」</h3>
+              <p class="small muted" style="line-height:1.85;margin-bottom:18px">我们寻找那些被后来者读错、传错、却因此长出新枝的设定。截止 2027.01.20。</p>
+              <div class="progress" style="margin-bottom:10px"><span style="width:62%"></span></div>
+              <div class="row-between small muted" style="margin-bottom:18px"><span>已收到 186 篇应征</span><span>还剩 ${d.currentCall.daysLeft} 天</span></div>
+              <a class="btn btn--block" href="publish.html">应征本期季刊</a>
+              <div class="divider-text" style="margin:18px 0">或者</div>
+              <a class="text-link" href="journals.html">先看看征稿要求 ${SN.icon('arrow')}</a>
+            </div>
+          </div>
+        </div>
+      </section>`;
+
+    document.getElementById('main').innerHTML = html;
+  };
+})();

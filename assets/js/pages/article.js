@@ -1,0 +1,197 @@
+(function () {
+  const SN = window.SN;
+  const d = SN.data;
+  const params = new URLSearchParams(location.search);
+  const id = params.get('id') || 'a1';
+  const article = SN.article(id) || d.articles[0];
+  let guest = params.get('guest') === '1';
+  const owner = params.get('owner') === '1';
+  let liked = false;
+  let disliked = false;
+  let saved = false;
+  let subscribed = false;
+
+  const comments = [
+    { name: '帕拉拉', color: 'c2', time: '2 小时前', text: '“可引用性不是学术化的装饰，而是让后来者能够安全误读的基础设施”——这句我想抄进下一期编辑手记。', likes: 12, replies: [
+      { name: '用户10086', color: 'c1', time: '1 小时前', text: '抄，记得标注来源。' }
+    ] },
+    { name: '黑猫不睡', color: 'c3', time: '3 小时前', text: '有一个小问题：如果作者本人后来修改了设定，旧文章的引用关系要不要保留？现在的编号体系好像没有版本号。', likes: 8, replies: [] },
+    { name: '绿叶教授', color: 'c3', time: '5 小时前', text: '同意代价那一段，但“灵力像体力、魔力像信用”这个二分有点太干净了。西幻里也有把魔力写成天赋血脉的。', likes: 5, replies: [
+      { name: '用户10086', color: 'c1', time: '4 小时前', text: '是的，文中是理想型，不是历史分期。后面会补一段边界说明。' }
+    ] },
+    { name: '某位炼金学者', color: 'c4', time: '昨天 22:14', text: '从实验记录的角度看，“代价”最好能被计量，否则读者无法判断一次选择到底有多重。', likes: 3, replies: [] }
+  ];
+
+  function relationHtml(ids, label) {
+    if (!ids || !ids.length) return '';
+    return `<div class="article-rel"><h4>${label}</h4>${ids.map((rid) => {
+      const r = SN.article(rid);
+      if (!r) return `<a class="relation-dead"><span class="mini-no">${SN.esc(rid)}</span><span>目标已消失</span></a>`;
+      return `<a href="${SN.articleHref(r)}"><span class="mini-no">${SN.esc(r.no)}</span><span>${SN.esc(r.title)}</span></a>`;
+    }).join('')}</div>`;
+  }
+
+  function bodyHeadings() {
+    if (article.body) return article.body.filter((b) => b.t === 'h2').map((b) => b.x);
+    return ['一、问题的提出', '二、边界如何建立', '三、结论与遗留问题'];
+  }
+
+  function render() {
+    const status = SN.statusOf(article.up, article.down);
+    const score = status.score;
+    const headings = bodyHeadings();
+    const z = SN.zone(article.zone);
+    const fullBody = SN.articleBody(article);
+    const guestTeaser = article.body
+      ? article.body.filter((b) => b.t === 'p').slice(0, 2).map((b) => `<p>${SN.esc(b.x)}</p>`).join('')
+      : `<p>${SN.esc(article.abstract)}</p>`;
+    const main = document.getElementById('main');
+    main.innerHTML = `
+      <div class="article-top"><div class="container"><span class="crumb"><a href="index.html">首页</a><span>/</span><a href="library.html">文献库</a><span>/</span><a href="library.html?zone=${article.zone}">${z.key} 区 · ${z.name}</a><span>/</span><span class="cur">${SN.esc(article.no)}</span></span></div></div>
+      <div class="container article-layout${guest ? ' article-layout--guest' : ''}">
+        ${guest ? '' : `<aside class="article-toc">
+          <h4>目录 / CONTENTS</h4>
+          <div id="toc">${headings.map((h, i) => `<a href="#sec-${i + 1}">${SN.esc(h)}</a>`).join('')}</div>
+          <div class="toc-progress" id="toc-progress">阅读进度 00%</div>
+        </aside>`}
+
+        <div class="article-center">
+          <article class="article-paper">
+            <div class="article-paper__kicker">${SN.zoneTag(article.zone)}${article.journal ? `<a class="badge badge--gold" href="journals.html">${SN.esc(article.journal)}</a>` : ''}<span class="status ${status.label === '精品' ? 'status--gold' : status.label === '预警' ? 'status--warn' : ''}">${status.label}</span></div>
+            <h1>${SN.esc(article.title)}</h1>
+            ${article.subtitle ? `<p class="article-subtitle">${SN.esc(article.subtitle)}</p>` : ''}
+            <div class="article-byline">
+              ${SN.avatar(article.author.name, article.author.color, 'lg')}
+              <div class="who"><strong>${SN.esc(article.author.name)}</strong><span>${article.author.kind === 'virtual' ? '虚拟身份' : '本尊身份'} · ${SN.date(article.date)} 投稿</span></div>
+              <div class="meta"><span>${SN.num(article.views)} 阅读</span><span>${article.comments} 评论</span><span>${article.up} 赞 · ${article.down} 踩</span></div>
+            </div>
+
+            <div class="article-abstract"><h4>摘要 / ABSTRACT</h4><p>${SN.esc(article.abstract)}</p></div>
+
+            <div class="article-body">${guest ? guestTeaser : fullBody}</div>
+
+            ${guest ? `<div class="article-gate"><h3>登录后展开全文</h3><p>访客可以阅读摘要与开头。登录后可查看全文、参与评论与论战，并收藏这篇文章。</p><button class="btn btn--accent" data-gate-login>登录 / 注册</button><p class="tiny muted" style="margin:10px 0 0">演示原型：登录不会真实上传数据</p></div>` : ''}
+
+            ${owner ? `<div class="notice" style="margin-top:24px">你正在以作者视图阅读自己的文章。作者视图不显示点赞、点踩，改为撤回与修改。</div>` : ''}
+
+            <div class="article-actions">
+              ${owner ? `<a class="btn btn--ghost" href="publish.html?edit=${article.id}">${SN.icon('edit')}修改并重新送审</a><button class="btn btn--ghost" data-withdraw>${SN.icon('trash')}撤回文章</button><span class="grow"></span><a class="btn" href="journals.html">${SN.icon('layers')}应征本期季刊</a>` : `
+                <button class="btn btn--ghost ${liked ? 'is-on' : ''}" data-vote="up">${SN.icon('heart')} 赞 <span data-up>${article.up}</span></button>
+                <button class="btn btn--ghost ${disliked ? 'is-on' : ''}" data-vote="down">${SN.icon('arrowDown')} 踩 <span data-down>${article.down}</span></button>
+                <button class="btn btn--ghost ${saved ? 'is-on' : ''}" data-save>${SN.icon('bookmark')}${saved ? '已收藏' : '收藏'}</button>
+                <button class="btn btn--ghost ${subscribed ? 'is-on' : ''}" data-subscribe>${SN.icon('bell')}${subscribed ? '已订阅' : '订阅'}</button>
+                <a class="btn btn--ghost" href="publish.html?target=${encodeURIComponent(article.no)}&mode=debate">${SN.icon('flag')}发起论战</a>
+                <button class="btn btn--quiet" data-report>${SN.icon('flag')}举报</button>
+              `}
+            </div>
+
+            <div class="article-foot">
+              <div class="license">本文为原创设定文献，首发于 Super Nature，采用“署名—非商业性使用—相同方式共享”协议。${article.download ? '作者已允许下载源文件。' : '作者未开放源文件下载，正文页默认带站点水印。'} 转载须标注文章编号与原文链接。</div>
+              <div class="cite-row"><span class="small muted">引用格式已按 GB/T 7714 风格生成</span><button class="btn btn--ghost btn--sm" data-copy-cite>复制引用格式</button></div>
+            </div>
+          </article>
+
+          <section class="comment-section">
+            <div class="section-head"><div><p class="eyebrow">DISCUSSION</p><h2>评论 <span class="small muted" style="font-family:var(--sans);font-weight:400">${comments.length + 2} 条</span></h2></div><span class="small muted">按热度排序</span></div>
+            <div class="comment-form">${SN.avatar('用户10086', 'c1')}<div style="flex:1"><textarea class="textarea" placeholder="写下你的看法。引用他人观点时，请标注文章编号。"></textarea><div class="cf-foot"><span class="tiny muted">支持 Markdown · 请友善讨论</span><button class="btn btn--sm" data-comment>发表评论</button></div></div></div>
+            <div style="margin-top:6px">${comments.map((c) => `
+              <div class="comment">${SN.avatar(c.name, c.color)}<div class="comment__body"><div class="comment__head"><strong>${SN.esc(c.name)}</strong><span class="m">${c.time}</span></div><div class="comment__text">${SN.esc(c.text)}</div><div class="comment__acts"><button>${SN.icon('heart')} ${c.likes}</button><button>踩</button><button>回复</button><button>举报</button></div>
+                ${c.replies.map((r) => `<div class="comment comment--reply" style="padding-bottom:0">${SN.avatar(r.name, 'c1', 'sm')}<div class="comment__body"><div class="comment__head"><strong>${SN.esc(r.name)}</strong><span class="m">${r.time}</span></div><div class="comment__text">${SN.esc(r.text)}</div><div class="comment__acts"><button>${SN.icon('heart')} 2</button><button>踩</button><button>回复</button></div></div></div>`).join('')}
+              </div></div>`).join('')}</div>
+          </section>
+        </div>
+
+        <aside class="article-side">
+          <div class="panel">
+            <h4>评分 / SCORE</h4>
+            <div class="score-box" style="padding:14px;gap:14px"><div class="score-box__num" style="font-size:38px">${score.toFixed(1)}</div><div class="score-box__meta"><div>${status.label} · 有效票 ${article.up + article.down}</div><div class="score-box__bar"><span style="width:${Math.max(4, Math.min(100, (score + 12.5) / 25 * 100))}%"></span></div><div>K=12.5 · C=15</div></div></div>
+            <dl class="data-list" style="margin-top:12px"><div class="data-row"><dt>有效赞</dt><dd>${article.up}</dd></div><div class="data-row"><dt>有效踩</dt><dd>${article.down}</dd></div><div class="data-row"><dt>总票数</dt><dd>${article.up + article.down}</dd></div><div class="data-row"><dt>状态</dt><dd>${status.label}</dd></div></dl>
+            <a class="text-link" style="margin-top:12px" href="about.html#scoring">评分细则 ${SN.icon('arrow')}</a>
+          </div>
+          ${article.journal ? `<div class="panel"><h4>收录于</h4><p class="serif" style="font-size:16px;line-height:1.5;margin-bottom:8px">${SN.esc(article.journal)}</p><p class="small muted" style="line-height:1.7;margin-bottom:10px">本期主题：边界与代价</p><a class="text-link" href="journals.html">查看目录 ${SN.icon('arrow')}</a></div>` : ''}
+          <div class="panel">
+            <h4>关系 / RELATIONS</h4>
+            ${relationHtml(article.cited, '引用') || '<p class="small muted">本文暂未引用站内文章。</p>'}
+            ${relationHtml(article.citedBy, '被引用') || '<p class="small muted" style="margin-top:8px">暂无文章引用本文。</p>'}
+          </div>
+          <div class="panel">
+            <h4>关键词 / TAGS</h4>
+            <div class="row" style="gap:6px">${article.tags.map((t) => `<a class="tag" href="search.html?q=${encodeURIComponent(t)}">${SN.esc(t)}</a>`).join('')}</div>
+          </div>
+          <div class="panel">
+            <h4>作者</h4>
+            <div class="row" style="gap:10px">${SN.avatar(article.author.name, article.author.color)}<div><strong style="font-size:11px">${SN.esc(article.author.name)}</strong><div class="tiny muted">${article.author.kind === 'virtual' ? '虚拟身份' : '本尊身份'}</div></div></div>
+            <a class="text-link" style="margin-top:10px" href="profile.html">查看主页 ${SN.icon('arrow')}</a>
+          </div>
+          ${owner ? '' : `<div class="notice">本文属于 ${z.key} 区。${z.key === 'A' ? 'A 区只接受本尊身份投稿，审核标准较严。' : z.key === 'D' ? '论战文章须与目标文章的作者身份类别一致。' : '如发现分区不符，可通过举报告知编辑。'}</div>`}
+        </aside>
+      </div>`;
+
+    /* heading ids + toc */
+    const h2s = SN.qsa('.article-body h2');
+    h2s.forEach((h, i) => { h.id = 'sec-' + (i + 1); });
+    const toc = document.getElementById('toc');
+    if (toc) {
+      toc.innerHTML = h2s.map((h, i) => `<a href="#${h.id}">${SN.esc(h.textContent)}</a>`).join('');
+    }
+
+    /* interactions */
+    const gate = SN.qs('[data-gate-login]');
+    if (gate) gate.addEventListener('click', () => SN.openLogin('login', () => {
+      location.href = 'article.html?id=' + encodeURIComponent(article.id);
+    }));
+    SN.qsa('[data-vote]').forEach((btn) => btn.addEventListener('click', () => {
+      if (btn.dataset.vote === 'up') { liked = !liked; if (liked && disliked) disliked = false; }
+      else { disliked = !disliked; if (disliked && liked) liked = false; }
+      render();
+      SN.toast(btn.dataset.vote === 'up' ? (liked ? '已点赞' : '已取消点赞') : (disliked ? '已点踩' : '已取消点踩'));
+    }));
+    const save = SN.qs('[data-save]');
+    if (save) save.addEventListener('click', () => { saved = !saved; render(); SN.toast(saved ? '已加入收藏夹' : '已取消收藏'); });
+    const sub = SN.qs('[data-subscribe]');
+    if (sub) sub.addEventListener('click', () => { subscribed = !subscribed; render(); SN.toast(subscribed ? '已订阅作者' : '已取消订阅'); });
+    const report = SN.qs('[data-report]');
+    if (report) report.addEventListener('click', reportModal);
+    const withdraw = SN.qs('[data-withdraw]');
+    if (withdraw) withdraw.addEventListener('click', () => {
+      SN.openModal(`<h2>撤回这篇文章？</h2><p class="m-sub">撤回后文章将被删除，阅读页与引用关系会显示“目标已消失”。此操作不可撤销。</p><div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" data-close>取消</button><button class="btn btn--accent" data-confirm-withdraw>确认撤回</button></div>`);
+      const confirm = SN.qs('[data-confirm-withdraw]');
+      if (confirm) confirm.addEventListener('click', () => { SN.closeModal(); SN.toast('文章已撤回（演示）'); });
+    });
+    const copyCite = SN.qs('[data-copy-cite]');
+    if (copyCite) copyCite.addEventListener('click', () => {
+      const cite = article.author.name + '．' + article.title + '［J/OL］．Super Nature，' + article.no + '．';
+      try { navigator.clipboard.writeText(cite); } catch (e) { /* ignore */ }
+      SN.toast('引用格式已复制');
+    });
+    const commentBtn = SN.qs('[data-comment]');
+    if (commentBtn) commentBtn.addEventListener('click', () => SN.toast('评论已提交，等待审核（演示）'));
+
+    /* reading progress */
+    const progress = document.getElementById('toc-progress');
+    const onScroll = () => {
+      if (!progress) return;
+      const paper = SN.qs('.article-paper');
+      if (!paper) return;
+      const rect = paper.getBoundingClientRect();
+      const total = paper.offsetHeight - window.innerHeight * 0.4;
+      const read = Math.min(1, Math.max(0, (-rect.top + window.innerHeight * 0.25) / total));
+      progress.textContent = '阅读进度 ' + String(Math.round(read * 100)).padStart(2, '0') + '%';
+    };
+    window.removeEventListener('scroll', window._snArticleScroll || (() => {}));
+    window._snArticleScroll = onScroll;
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+  }
+
+  function reportModal() {
+    SN.openModal(`<h2>举报这篇文章</h2><p class="m-sub">请选择举报类型。编辑会在 24 小时内处理，处理结果会通过站内信通知你。</p>
+      <form class="auth-form" data-report-form><div class="field"><label>举报类型</label><select class="select"><option>违规内容</option><option>分区不符</option><option>转载未声明</option><option>评分异常</option><option>其他</option></select></div>
+      <div class="field"><label>补充说明</label><textarea class="textarea" placeholder="请具体说明问题所在，便于编辑核查。" style="min-height:96px"></textarea></div>
+      <div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn btn--accent" type="submit">提交举报</button></div></form>`);
+    const form = SN.qs('[data-report-form]');
+    if (form) form.addEventListener('submit', (e) => { e.preventDefault(); SN.closeModal(); SN.toast('举报已提交，工单号 R-20261213-08'); });
+  }
+
+  window.SN_PAGE = render;
+})();

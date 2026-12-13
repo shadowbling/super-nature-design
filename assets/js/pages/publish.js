@@ -1,0 +1,203 @@
+(function () {
+  const SN = window.SN;
+  const d = SN.data;
+  const params = new URLSearchParams(location.search);
+  const target = params.get('target') || '';
+  const editing = params.get('edit') || '';
+  const isDebate = params.get('mode') === 'debate' || !!target;
+  const editArticle = editing ? SN.article(editing) : null;
+
+  window.SN_PAGE = function () {
+    const identities = d.identities;
+    const main = document.getElementById('main');
+    main.innerHTML = `
+      <section class="page-head" style="padding-bottom:24px">
+        <div class="container">
+          <span class="crumb"><a href="index.html">首页</a><span>/</span><span class="cur">${editing ? '修改文章' : isDebate ? '发起论战' : '投稿'}</span></span>
+          <div class="head-row" style="margin-top:14px">
+            <div><p class="eyebrow">SUBMISSION / ${isDebate ? 'DEBATE' : 'ARTICLE'}</p><h1 class="page-title">${editing ? '修改文章，重新送审。' : isDebate ? '写一篇 @ 某篇文章的论战。' : '把你的设定，写成一份可被引用的文献。'}</h1><p class="lead" style="margin-top:12px">${isDebate ? '论战只允许输入目标文章编号；所用身份类别必须与目标文章作者一致。' : '投稿会先经过编辑审核；通过后才会显示在文献库，并自动进入本期季刊的候选池。'}</p></div>
+            <div class="head-side"><span class="status status--ok">自动保存草稿 · 刚刚</span></div>
+          </div>
+        </div>
+      </section>
+
+      <div class="container publish-layout">
+        <form id="publish-form" novalidate>
+          <div class="form-section">
+            <div class="form-section__head"><span class="form-section__no">01</span><div><h2>标题与摘要</h2><p>标题会显示在检索结果与季刊目录中；摘要至少 8 个字。</p></div></div>
+            <div class="field" style="margin-bottom:18px"><label>文章标题 <span class="req">*</span></label><input class="input" name="title" placeholder="例如：玄幻灵力与西幻魔力概念的起源发展以及在叙事学上的应用异同" value="${editArticle ? SN.esc(editArticle.title) : ''}"><span class="hint">建议 10–40 字，避免使用“浅谈”“略论”等空泛前缀。</span></div>
+            <div class="field" style="margin-bottom:18px"><label>副标题（可选）</label><input class="input" name="subtitle" placeholder="一句话补充文章的问题意识" value="${editArticle ? SN.esc(editArticle.subtitle || '') : ''}"></div>
+            <div class="field"><label>摘要 / 简介 <span class="req">*</span></label><textarea class="textarea" name="abstract" maxlength="300" placeholder="用 2–3 句话说明：你讨论什么、用什么材料、得出什么判断。">${editArticle ? SN.esc(editArticle.abstract) : ''}</textarea><div class="row-between"><span class="hint">至少 8 个字，最多 300 字。</span><span class="hint"><span id="abs-count">0</span> / 300</span></div></div>
+          </div>
+
+          <div class="form-section">
+            <div class="form-section__head"><span class="form-section__no">02</span><div><h2>关键词与正文</h2><p>关键词用于检索；正文请上传你自行排版的 PDF / Word / JPG。</p></div></div>
+            <div class="field" style="margin-bottom:18px"><label>关键词 / Tag <span class="req">*</span></label><div class="row" id="tag-row" style="gap:6px;margin-bottom:6px">${(editArticle ? editArticle.tags : []).map((t) => `<span class="chip is-active" data-tag>${SN.esc(t)} <button type="button" style="border:0;background:none;color:inherit;padding:0;font-size:12px">×</button></span>`).join('')}</div><input class="input" id="tag-input" placeholder="输入后按回车添加，例如：叙事学"><span class="hint">最多 6 个；建议 2–4 个。</span></div>
+            <div class="field"><label>正文文件 <span class="req">*</span></label><label class="upload-box" for="file-input"><span class="ico">↥</span><strong>点击上传，或把文件拖到这里</strong><span>支持 PDF、DOCX、JPG；单文件不超过 25MB。<br>网站会扫描并直接输出内容，尽量保留你的版式与图像。</span><input id="file-input" type="file" accept=".pdf,.doc,.docx,.jpg,.jpeg" hidden></label><div class="row small muted" id="file-note" style="margin-top:8px"><span>${editArticle ? '当前文件：原稿.pdf（修改后可替换）' : '尚未选择文件'}</span><span>·</span><span>默认带站点水印，作者可设置是否允许下载源文件</span></div></div>
+          </div>
+
+          <div class="form-section">
+            <div class="form-section__head"><span class="form-section__no">03</span><div><h2>原创与引用</h2><p>转载必须填写原文链接；引用站内文章必须填写准确编号。</p></div></div>
+            <div class="field" style="margin-bottom:18px"><label>原创声明 <span class="req">*</span></label><div class="radio-row"><label class="radio-pill"><input type="radio" name="original" value="1" checked>原创</label><label class="radio-pill"><input type="radio" name="original" value="0">转载 / 翻译</label></div><div class="field" id="source-field" hidden style="margin-top:12px"><label>原文链接 <span class="req">*</span></label><input class="input" placeholder="https://…"></div></div>
+            <div class="field"><label class="check"><input type="checkbox" id="cite-check">本文引用了站内文章</label><div id="cite-fields" hidden style="margin-top:10px"><div class="row" style="gap:8px"><input class="input" style="max-width:280px" placeholder="输入文章编号，如 SN-A-20261212-8F3K"><button class="btn btn--ghost btn--sm" type="button" data-add-cite>添加引用</button></div><div class="row" id="cite-list" style="margin-top:8px"></div><span class="hint">可添加多篇；编号必须完整，否则阅读页的 @ 关系会断开。</span></div></div>
+          </div>
+
+          <div class="form-section">
+            <div class="form-section__head"><span class="form-section__no">04</span><div><h2>身份与分区</h2><p>不同分区对身份类型有不同限制；支持多个身份联合投稿。</p></div></div>
+            <div class="form-grid">
+              <div class="field"><label>投稿身份 <span class="req">*</span></label><select class="select" id="identity-select">${identities.map((i) => `<option value="${i.id}" data-kind="${i.kind}">${SN.esc(i.name)} · ${i.kind === 'self' ? '本尊' : '虚拟身份'}</option>`).join('')}</select><span class="hint" id="identity-hint">A 区仅允许本尊身份；D 区须与目标文章作者身份类别一致。</span></div>
+              <div class="field"><label>联合投稿（可选）</label><button class="btn btn--ghost" type="button" data-joint>邀请其他用户的身份</button><span class="hint">对方接受邀请后，才会出现在作者栏。</span></div>
+              <div class="field full"><label>投稿分区 <span class="req">*</span></label><div class="radio-row" id="zone-options">${d.zones.map((z) => `<label class="radio-pill"><input type="radio" name="zone" value="${z.key}"${z.key === 'C' ? ' checked' : ''}>${z.key} · ${z.name}</label>`).join('')}</div><span class="hint" id="zone-hint">C 区允许本尊或虚拟身份，支持设定集与假文献格式。</span></div>
+            </div>
+          </div>
+
+          <div class="form-section">
+            <div class="form-section__head"><span class="form-section__no">05</span><div><h2>论战与季刊</h2><p>论战与季刊应征都是可选项，不影响文章本身发布。</p></div></div>
+            <div class="field" style="margin-bottom:18px"><label class="check"><input type="checkbox" id="debate-check"${isDebate ? ' checked' : ''}>本文是 @ 某篇文章的论战</label><div id="debate-field" ${isDebate ? '' : 'hidden'} style="margin-top:10px"><input class="input" id="debate-target" placeholder="输入目标文章编号，如 SN-B-20261210-4T8R" value="${SN.esc(target)}"><span class="hint">只允许输入文章编号；被 @ 的文章已删除或隐藏时，发布页会提醒你。</span></div></div>
+            <div class="field"><label class="check"><input type="checkbox" id="journal-check">应征本期季刊「传承与误读」</label><span class="hint">季刊收录与常规审核相互独立；文章通过常规审核后，才会进入季刊评审。</span></div>
+          </div>
+
+          <div class="form-section">
+            <div class="form-section__head"><span class="form-section__no">06</span><div><h2>发布设置</h2><p>默认带水印、不允许下载源文件；作者可自行调整。</p></div></div>
+            <div class="form-grid">
+              <div class="field"><label class="check"><input type="checkbox" id="download-check">允许下载源文件</label><span class="hint">开启后，读者可在阅读页下载你上传的原稿。</span></div>
+              <div class="field"><label class="check"><input type="checkbox" checked disabled>添加站点水印</label><span class="hint">默认开启；水印允许去除，但需保留来源说明。</span></div>
+            </div>
+          </div>
+
+          <div class="row-between" style="padding-top:22px;border-top:1px solid var(--rule)">
+            <span class="small muted">提交即表示你确认拥有该内容的发布权，并同意编辑按分区规则审核。</span>
+            <div class="row"><button class="btn btn--ghost" type="button" data-draft>保存草稿</button><button class="btn btn--accent" type="submit">${editing ? '重新发布并送审' : isDebate ? '发布论战' : '发布文章'}</button></div>
+          </div>
+        </form>
+
+        <aside class="publish-side">
+          <div class="panel">
+            <div class="side-title"><h3>投稿检查清单</h3><span>CHECKLIST</span></div>
+            ${[
+              ['标题与摘要', '摘要至少 8 个字'],
+              ['关键词', '2–4 个，便于检索'],
+              ['正文文件', 'PDF / DOCX / JPG'],
+              ['原创与引用', '转载须附原文链接'],
+              ['身份与分区', 'A 区仅限本尊'],
+              ['论战 / 季刊', '可选，独立审核']
+            ].map((it, i) => `<div class="pub-check"><span class="n">${String(i + 1).padStart(2, '0')}</span><div class="t"><b>${it[0]}</b>${it[1]}</div></div>`).join('')}
+          </div>
+          <div class="panel" style="margin-top:14px">
+            <p class="eyebrow">CURRENT CALL</p>
+            <h3 style="font-size:20px;margin-bottom:6px">2027 春季刊<br>「传承与误读」</h3>
+            <p class="small muted" style="line-height:1.75;margin-bottom:12px">截止 2027.01.20 · 已收到 186 篇应征</p>
+            <a class="text-link" href="journals.html">查看征稿要求 ${SN.icon('arrow')}</a>
+          </div>
+          <div class="notice" style="margin-top:14px">审核通常需要 1–3 个工作日。A 区为双审，可能更久；被拒后可以选择降区至 B 区。</div>
+        </aside>
+      </div>`;
+
+    setup();
+  };
+
+  function setup() {
+    const abs = document.querySelector('[name="abstract"]');
+    const count = document.getElementById('abs-count');
+    const syncAbs = () => { if (count && abs) count.textContent = abs.value.length; };
+    if (abs) { abs.addEventListener('input', syncAbs); syncAbs(); }
+
+    const tagInput = document.getElementById('tag-input');
+    const tagRow = document.getElementById('tag-row');
+    if (tagInput) {
+      tagInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          const v = tagInput.value.trim();
+          if (!v) return;
+          if (tagRow.querySelectorAll('[data-tag]').length >= 6) { SN.toast('最多 6 个关键词'); return; }
+          tagRow.insertAdjacentHTML('beforeend', `<span class="chip is-active" data-tag>${SN.esc(v)} <button type="button" style="border:0;background:none;color:inherit;padding:0;font-size:12px">×</button></span>`);
+          tagInput.value = '';
+        }
+      });
+    }
+    document.addEventListener('click', (e) => {
+      const x = e.target.closest('[data-tag] button');
+      if (x) x.closest('[data-tag]').remove();
+    });
+
+    const file = document.getElementById('file-input');
+    const fileNote = document.getElementById('file-note');
+    if (file) file.addEventListener('change', () => {
+      if (file.files && file.files[0]) {
+        fileNote.innerHTML = `<span>已选择：${SN.esc(file.files[0].name)} · ${(file.files[0].size / 1024 / 1024).toFixed(1)} MB</span><span>·</span><span>上传后会自动扫描正文</span>`;
+      }
+    });
+
+    document.querySelectorAll('[name="original"]').forEach((r) => r.addEventListener('change', () => {
+      const src = document.getElementById('source-field');
+      if (src) src.hidden = document.querySelector('[name="original"]:checked').value !== '0';
+    }));
+
+    const citeCheck = document.getElementById('cite-check');
+    const citeFields = document.getElementById('cite-fields');
+    if (citeCheck) citeCheck.addEventListener('change', () => { citeFields.hidden = !citeCheck.checked; });
+    const citeList = document.getElementById('cite-list');
+    document.querySelectorAll('[data-add-cite]').forEach((btn) => btn.addEventListener('click', () => {
+      const input = btn.parentElement.querySelector('input');
+      const v = input.value.trim().toUpperCase();
+      if (!/^SN-[A-E]-\d{8}-[A-Z0-9]{4}$/.test(v)) { SN.toast('编号格式不正确'); return; }
+      if (!SN.article(v)) { SN.toast('没有找到这篇文章'); return; }
+      citeList.insertAdjacentHTML('beforeend', `<span class="chip is-active">${v} <button type="button" style="border:0;background:none;color:inherit;padding:0">×</button></span>`);
+      input.value = '';
+    }));
+
+    const identity = document.getElementById('identity-select');
+    const zoneOpts = document.querySelectorAll('[name="zone"]');
+    const zoneHint = document.getElementById('zone-hint');
+    const identityHint = document.getElementById('identity-hint');
+    function syncZone() {
+      const z = document.querySelector('[name="zone"]:checked').value;
+      const opt = identity.options[identity.selectedIndex];
+      const kind = opt.getAttribute('data-kind');
+      if (z === 'A' && kind === 'virtual') {
+        const self = Array.from(identity.options).find((o) => o.getAttribute('data-kind') === 'self');
+        if (self) identity.value = self.value;
+        SN.toast('A 区仅允许本尊身份，已切换到本尊');
+      }
+      if (z === 'A') identityHint.textContent = 'A 区仅允许本尊身份；审核为双审。';
+      else if (z === 'B') identityHint.textContent = 'B 区允许本尊或虚拟身份；A 区未通过的文章可降区至此。';
+      else if (z === 'C') identityHint.textContent = 'C 区允许本尊或虚拟身份，支持设定集与假文献格式。';
+      else if (z === 'D') identityHint.textContent = 'D 区为论战：所用身份类别必须与目标文章作者一致。';
+      else identityHint.textContent = 'E 区允许本尊或虚拟身份；引用站内设定须标注。';
+      zoneHint.textContent = z === 'A' ? '审核要求较高，需本尊身份。' : z === 'D' ? '必须填写目标文章编号。' : '请确认内容与分区标准相符。';
+    }
+    zoneOpts.forEach((r) => r.addEventListener('change', syncZone));
+    if (identity) identity.addEventListener('change', syncZone);
+    syncZone();
+
+    const debateCheck = document.getElementById('debate-check');
+    const debateField = document.getElementById('debate-field');
+    if (debateCheck) debateCheck.addEventListener('change', () => { debateField.hidden = !debateCheck.checked; });
+    const debateTarget = document.getElementById('debate-target');
+    if (debateTarget) debateTarget.addEventListener('blur', () => {
+      const v = debateTarget.value.trim().toUpperCase();
+      if (v && !SN.article(v)) SN.toast('目标文章已删除或隐藏，请确认编号');
+    });
+
+    const form = document.getElementById('publish-form');
+    if (form) form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const title = form.querySelector('[name="title"]').value.trim();
+      const abstract = form.querySelector('[name="abstract"]').value.trim();
+      if (title.length < 4) { SN.toast('请先填写文章标题'); return; }
+      if (abstract.length < 8) { SN.toast('摘要至少需要 8 个字'); return; }
+      const zone = document.querySelector('[name="zone"]:checked').value;
+      const identityName = identity.options[identity.selectedIndex].text;
+      const isDebateNow = document.getElementById('debate-check').checked;
+      SN.openModal(`<h2>确认发布？</h2><p class="m-sub">发布后文章会进入 ${zone} 区审核队列。${editing ? '修改后的文章会先隐藏，审核通过后重新显示。' : ''}</p>
+        <dl class="data-list"><div class="data-row"><dt>标题</dt><dd>${SN.esc(title)}</dd></div><div class="data-row"><dt>分区</dt><dd>${SN.zone(zone).key} · ${SN.zone(zone).name}</dd></div><div class="data-row"><dt>身份</dt><dd>${SN.esc(identityName)}</dd></div><div class="data-row"><dt>类型</dt><dd>${isDebateNow ? '论战文章' : '普通文章'}</dd></div><div class="data-row"><dt>季刊</dt><dd>${document.getElementById('journal-check').checked ? '应征 2027 春季刊' : '不应征'}</dd></div></dl>
+        <div class="row" style="justify-content:flex-end;margin-top:20px"><button class="btn btn--ghost" data-close>再检查一下</button><button class="btn btn--accent" data-confirm-publish>确认发布</button></div>`);
+    });
+    document.addEventListener('click', (e) => {
+      if (e.target.closest('[data-confirm-publish]')) { SN.closeModal(); SN.toast('已提交审核，预计 1–3 个工作日'); }
+      if (e.target.closest('[data-draft]')) SN.toast('草稿已保存（演示）');
+      if (e.target.closest('[data-joint]')) SN.toast('联合投稿邀请已生成（演示）');
+    });
+  }
+})();

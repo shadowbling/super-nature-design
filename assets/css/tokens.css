@@ -1,0 +1,87 @@
+/* ============================================================
+   Super Nature — Design Tokens
+   A quiet, editorial archive: paper, ink, rule, vermilion.
+   ============================================================ */
+:root {
+  /* color */
+  --paper: #f6f4ee;
+  --paper-2: #efebe1;
+  --paper-3: #e7e2d5;
+  --surface: #fffdf8;
+  --surface-2: #fbf9f3;
+  --ink: #191d1a;
+  --ink-2: #4c534c;
+  --ink-3: #7f857b;
+  --ink-4: #a6aa9f;
+  --rule: #ded8ca;
+  --rule-2: #c9c2b1;
+  --accent: #b23a2b;
+  --accent-2: #8e2c20;
+  --accent-soft: #f4e4df;
+  --pine: #2e5747;
+  --pine-soft: #e6efe9;
+  --indigo: #28445f;
+  --indigo-soft: #e7edf4;
+  --gold: #96722e;
+  --gold-soft: #f3ecda;
+  --violet: #584670;
+  --violet-soft: #eee9f4;
+  --ok: #2f6a4f;
+  --warn: #9a5a17;
+  --danger: #a5342a;
+
+  /* type */
+  --serif: "Songti SC", "STSong", "Source Han Serif SC", "Noto Serif SC", "SimSun", Georgia, serif;
+  --sans: "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  --mono: "IBM Plex Mono", "Cascadia Code", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+
+  --text-2xs: 11px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 15px;
+  --text-md: 16px;
+  --text-lg: 18px;
+  --text-xl: 22px;
+  --text-2xl: 28px;
+  --text-3xl: 36px;
+  --text-4xl: 48px;
+  --text-5xl: 64px;
+
+  --leading-tight: 1.22;
+  --leading-snug: 1.45;
+  --leading-normal: 1.72;
+  --leading-loose: 1.9;
+
+  --tracking-wide: 0.12em;
+  --tracking-wider: 0.18em;
+
+  /* space scale: 4px base */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 24px;
+  --s-6: 32px;
+  --s-7: 48px;
+  --s-8: 64px;
+  --s-9: 96px;
+  --s-10: 128px;
+
+  /* layout */
+  --container: 1240px;
+  --container-narrow: 880px;
+  --gutter: 28px;
+  --header-h: 76px;
+  --radius: 3px;
+  --radius-lg: 6px;
+
+  /* admin */
+  --admin-bg: #f1f2ee;
+  --admin-surface: #ffffff;
+  --admin-ink: #1e2420;
+  --admin-rule: #e2e3dc;
+  --admin-sidebar: #1d2521;
+  --admin-sidebar-2: #26302a;
+  --admin-sidebar-ink: #d9d6c9;
+  --admin-sidebar-muted: #929b91;
+}

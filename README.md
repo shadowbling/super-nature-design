@@ -4,16 +4,20 @@
 
 ## 在线评审
 
-**评审索引：** https://a1cc10441fc49e.app.lhr.life/review.html
+**主地址（GitHub Pages，稳定）：** https://shadowbling.github.io/super-nature-design/review.html
 
-- 首页：https://a1cc10441fc49e.app.lhr.life/
-- 管理后台：https://a1cc10441fc49e.app.lhr.life/admin/index.html
+- 首页：https://shadowbling.github.io/super-nature-design/
+- 管理后台：https://shadowbling.github.io/super-nature-design/admin/index.html
 - 阅读页三种状态：
   - 读者（默认）：`/article.html?id=a1`
   - 访客（摘要 + 登录门）：`/article.html?id=a1&guest=1`
   - 作者（撤回 / 修改）：`/article.html?id=a1&owner=1`
 
-> 临时地址由 localhost.run 提供，域名可能在隧道重连后变化；若失效，按文末“本地运行”重新启动，或用 `bin\cloudflared.exe` 另开一条隧道。
+GitHub 仓库（公开静态镜像）：https://github.com/shadowbling/super-nature-design
+
+**临时备用地址：** https://9bddf2af8b5ffb.app.lhr.life/review.html
+
+> 主地址由 GitHub Pages 提供，只要仓库和 Pages 不关闭就长期有效；临时备用地址由 localhost.run 提供，可能在隧道重连后变化。若主地址暂时打不开，可先用备用地址，或按文末“本地运行”启动。
 
 ## 页面清单
 

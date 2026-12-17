@@ -21,9 +21,9 @@
             <div class="identity-list" style="margin-top:14px">
               ${mine.map((i) => `<div class="identity-row">
                 ${SN.avatar(i.name, i.color)}
-                <div><h3>${SN.esc(i.name)} ${i.kind === 'self' ? '<span class="badge badge--pine">本尊</span>' : '<span class="badge badge--ink">虚拟身份</span>'}</h3><p>${SN.esc(i.desc)}</p><div class="meta" style="margin-top:5px"><span>${i.works} 篇作品</span><span>创建于 ${i.since}</span><span>${i.kind === 'virtual' ? '可用于 B / C / E 区' : '可用于全部分区'}</span></div></div>
+                <div><h3><a href="identity.html?id=${i.id}">${SN.esc(i.name)}</a> ${i.kind === 'self' ? '<span class="badge badge--pine">本尊</span>' : '<span class="badge badge--ink">虚拟身份</span>'}</h3><p>${SN.esc(i.desc)}</p><div class="meta" style="margin-top:5px"><span>${i.works} 篇作品</span><span>创建于 ${i.since}</span><span>${i.kind === 'virtual' ? '可用于 B / C / E 区' : '可用于全部分区'}</span></div></div>
                 <div class="meta" style="justify-content:flex-end">${i.kind === 'self' ? '<span class="status status--ok">默认身份</span>' : '<span class="status">可切换</span>'}</div>
-                <div class="act"><button class="btn btn--ghost btn--sm" data-edit>编辑</button><button class="btn btn--quiet btn--sm" data-use>使用</button></div>
+                <div class="act"><a class="text-link" href="identity.html?id=${i.id}">作品</a><button class="btn btn--ghost btn--sm" data-edit>编辑</button><button class="btn btn--quiet btn--sm" data-use>使用</button></div>
               </div>`).join('')}
             </div>
             <div class="notice" style="margin-top:16px">虚拟身份不能用于 A 区投稿，也不能用来反驳本尊身份的文章。系统会在提交时校验身份类别，不通过则直接拦截。</div>

@@ -381,6 +381,40 @@
     { id: 'n7', kind: '审核', title: '你的举报已受理', body: '举报工单 #R-20261207-03 已处理，被举报内容已折叠。', date: '2026-12-07 15:12', unread: false, from: '站务组' }
   ];
 
+  const people = [
+    { id: 'paper', name: '纸页之外', handle: 'beyondpage', avatar: '纸', color: 'c6', role: '读者', bio: '只读不写的设定爱好者，最近在补地底世界专题。', works: 0, followers: 42, following: 128 },
+    { id: 'night', name: '夜航员', handle: 'nightferry', avatar: '夜', color: 'c7', role: '作者', bio: '写夜间航线与潮汐历法，偶尔投稿频道。', works: 8, followers: 310, following: 47 },
+    { id: 'salt', name: '盐井', handle: 'saltwell', avatar: '盐', color: 'c8', role: '作者', bio: '材料学爱好者，坚信所有设定都要先通过预算表。', works: 5, followers: 190, following: 63 },
+    { id: 'reader7', name: '第七位读者', handle: 'reader7', avatar: '七', color: 'c9', role: '读者', bio: '总是迟到，但会把文章读完。', works: 1, followers: 88, following: 31 },
+    { id: 'moss', name: '苔藓工坊', handle: 'mossworks', avatar: '苔', color: 'c6', role: '作者', bio: '菌毯建筑与地下生态的长期观察者。', works: 6, followers: 164, following: 52 },
+    { id: 'qiao', name: '桥下', handle: 'underbridge', avatar: '桥', color: 'c7', role: '读者', bio: '路过，读到好句子会留一句评论。', works: 0, followers: 23, following: 96 }
+  ];
+
+  const conversations = [
+    { id: 'c1', userId: 'palala', unread: 2, time: '10:42', messages: [
+      { from: 'them', text: '你看到《潮汐图书馆》的修改稿了吗？我想把第三段的借阅规则再收紧一点。', time: '10:37' },
+      { from: 'me', text: '看到了。规则那里可以加一句“逾期者不得进入潮汐层”，但先别动主时间线。', time: '10:39' },
+      { from: 'them', text: '好，我今晚改。另外季刊目录还差一篇 A 区文章，你有空看看？', time: '10:42' }
+    ] },
+    { id: 'c2', userId: 'heimao', unread: 1, time: '09:58', messages: [
+      { from: 'them', text: '那篇“不可靠叙述”的稿子，我按你的意见补了注释。', time: '09:50' },
+      { from: 'me', text: '好，我下午看。别把档案写得太老实。', time: '09:55' },
+      { from: 'them', text: '遵命，已经让第 37 页失踪了。', time: '09:58' }
+    ] },
+    { id: 'c3', userId: 'jingling', unread: 0, time: '昨天', messages: [
+      { from: 'them', text: '曼德拉碱那一批失败样本，我把记录整理成了附录。', time: '昨天 21:10' },
+      { from: 'me', text: '收到，数据表很漂亮。下次别再用土壤微生物背锅了。', time: '昨天 21:16' }
+    ] },
+    { id: 'c4', userId: 'airen', unread: 0, time: '12-12', messages: [
+      { from: 'them', text: '地底历法那篇被锁了，我打算补观测记录再申诉。', time: '12-12 18:20' },
+      { from: 'me', text: '先补数据，申诉理由写“愿意修订”，别硬顶。', time: '12-12 18:26' }
+    ] },
+    { id: 'c5', userId: 'night', unread: 0, time: '12-11', messages: [
+      { from: 'them', text: '想请教一下，潮汐层和热泉周期的时间换算，有没有现成编号？', time: '12-11 15:02' },
+      { from: 'me', text: '可以看 SN-C-20261112-8Y4C，但那篇目前状态一般，引用时标注一下。', time: '12-11 15:10' }
+    ] }
+  ];
+
   const admin = {
     metrics: {
       pending: 18, today: 42, reports: 7, active: 1268,
@@ -445,5 +479,5 @@
   };
 
   window.SN = window.SN || {};
-  window.SN.data = { zones, users, identities, articles, journals, currentCall, posts, notifications, admin };
+  window.SN.data = { zones, users, identities, articles, journals, currentCall, posts, notifications, admin, people, conversations };
 })();

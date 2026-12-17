@@ -49,6 +49,30 @@
     return data.articles.find((a) => a.id === id || a.no === id);
   };
 
+  SN.person = function (id) {
+    return data.users[id] || (data.people || []).find((p) => p.id === id) || null;
+  };
+
+  SN.allPeople = function () {
+    const map = new Map();
+    Object.values(data.users).forEach((u) => map.set(u.id, u));
+    (data.people || []).forEach((p) => {
+      if (!map.has(p.id)) map.set(p.id, p);
+    });
+    return Array.from(map.values());
+  };
+
+  SN.identityHref = function (id) {
+    return 'identity.html?id=' + encodeURIComponent(id || '');
+  };
+
+  SN.authorHref = function (author) {
+    if (!author) return 'profile.html';
+    const id = author.id || '';
+    if (author.kind === 'virtual' || /^i\d+$/.test(id)) return SN.identityHref(id);
+    return 'profile.html' + (id ? '?id=' + encodeURIComponent(id) : '');
+  };
+
   SN.articleHref = function (a) {
     return 'article.html?id=' + encodeURIComponent(a.id);
   };
@@ -145,6 +169,8 @@
           '<a class="menu-link" href="identities.html">' + SN.icon('layers') + '身份管理</a>' +
           '<a class="menu-link" href="favorites.html">' + SN.icon('bookmark') + '收藏夹</a>' +
           '<a class="menu-link" href="history.html">' + SN.icon('clock') + '浏览历史</a>' +
+          '<a class="menu-link" href="chat.html">' + SN.icon('message') + '私信</a>' +
+          '<a class="menu-link" href="connections.html">' + SN.icon('users') + '关注与观众</a>' +
           '<div class="menu-label">ACCOUNT</div>' +
           '<a class="menu-link" href="settings.html">' + SN.icon('settings') + '设置</a>' +
           '<button class="menu-link" type="button" data-action="logout">' + SN.icon('logout') + '退出登录</button></div></div>' +
@@ -179,8 +205,8 @@
         '<span>' + SN.date(a.date) + '</span><span>·</span><span>' + SN.num(a.views) + ' 阅读</span></div>' +
       '<h3 class="article-row__title"><a href="' + SN.articleHref(a) + '">' + SN.esc(a.title) + '</a></h3>' +
       '<p class="article-row__abs">' + SN.esc(abs) + '</p>' +
-      '<div class="article-row__foot"><a class="article-row__author" href="profile.html">' + SN.avatar(a.author.name, a.author.color, 'sm') + '<span>' + SN.esc(a.author.name) + '</span><span class="dim">' + (a.author.kind === 'virtual' ? '虚拟身份' : '本尊') + '</span></a>' +
-        '<span>' + a.tags.slice(0, 2).map((t) => '<span class="tag">' + SN.esc(t) + '</span>').join(' ') + '</span>' +
+      '<div class="article-row__foot"><a class="article-row__author" href="' + SN.authorHref(a.author) + '">' + SN.avatar(a.author.name, a.author.color, 'sm') + '<span>' + SN.esc(a.author.name) + '</span><span class="dim">' + (a.author.kind === 'virtual' ? '虚拟身份' : '本尊') + '</span></a>' +
+        '<span>' + a.tags.slice(0, 2).map((t) => '<a class="tag" href="library.html?tag=' + encodeURIComponent(t) + '">' + SN.esc(t) + '</a>').join(' ') + '</span>' +
         '<span>' + SN.icon('comment') + ' ' + (a.comments || 0) + '</span></div></div>' +
       '<div class="article-row__side"><div class="article-row__score">' + s.toFixed(1) + '<small> 分</small></div><div class="article-row__votes">' + a.up + ' 赞 · ' + a.down + ' 踩</div><div class="article-row__tag">' + SN.statusBadge(status.label) + '</div></div>' +
       '</article>';
@@ -278,6 +304,28 @@
       if (chip) chip.innerHTML = SN.avatar('用户10086', 'c1', 'sm') + '<span>用户10086</span>' + SN.icon('chevron');
       if (typeof onSuccess === 'function') onSuccess();
     });
+  };
+
+  SN.openPeopleModal = function (title, subtitle, peopleIds) {
+    const people = (peopleIds && peopleIds.length ? peopleIds.map((id) => SN.person(id)) : SN.allPeople().slice(0, 8)).filter(Boolean);
+    SN.openModal('<p class="eyebrow">PEOPLE / 用户</p><h2 style="margin-top:8px">' + title + '</h2><p class="m-sub">' + subtitle + '</p>' +
+      '<div class="people-list">' + people.map((p) => {
+        const isUser = p.id === 'u10086';
+        return '<div class="person-row">' +
+          '<a href="profile.html?id=' + encodeURIComponent(p.id) + '">' + SN.avatar(p.name, p.color || 'c1', 'sm') + '</a>' +
+          '<div><h4><a href="profile.html?id=' + encodeURIComponent(p.id) + '">' + SN.esc(p.name) + '</a></h4><span class="p-handle">@' + SN.esc(p.handle || p.id) + ' · ' + SN.esc(p.role || '读者') + '</span><p class="p-bio">' + SN.esc(p.bio || '') + '</p></div>' +
+          '<div class="p-actions">' + (isUser ? '<span class="tiny dim">你自己</span>' : '<button class="btn btn--ghost btn--sm" type="button" data-follow-person>关注</button><a class="btn btn--quiet btn--sm" href="chat.html?user=' + encodeURIComponent(p.id) + '">私信</a>') + '</div>' +
+          '</div>';
+      }).join('') + '</div>');
+    SN.qsa('[data-follow-person]').forEach((b) => b.addEventListener('click', () => {
+      if (b.classList.contains('is-following')) {
+        b.classList.remove('is-following');
+        b.textContent = '关注';
+      } else {
+        b.classList.add('is-following');
+        b.textContent = '已关注';
+      }
+    }));
   };
 
   SN.toast = function (text) {

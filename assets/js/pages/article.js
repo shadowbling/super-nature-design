@@ -62,7 +62,7 @@
             ${article.subtitle ? `<p class="article-subtitle">${SN.esc(article.subtitle)}</p>` : ''}
             <div class="article-byline">
               ${SN.avatar(article.author.name, article.author.color, 'lg')}
-              <div class="who"><strong>${SN.esc(article.author.name)}</strong><span>${article.author.kind === 'virtual' ? '虚拟身份' : '本尊身份'} · ${SN.date(article.date)} 投稿</span></div>
+              <div class="who"><strong><a href="${SN.authorHref(article.author)}">${SN.esc(article.author.name)}</a></strong><span>${article.author.kind === 'virtual' ? '虚拟身份' : '本尊身份'} · ${SN.date(article.date)} 投稿</span></div>
               <div class="meta"><span>${SN.num(article.views)} 阅读</span><span>${article.comments} 评论</span><span>${article.up} 赞 · ${article.down} 踩</span></div>
             </div>
 
@@ -82,6 +82,8 @@
                 <button class="btn btn--ghost ${subscribed ? 'is-on' : ''}" data-subscribe>${SN.icon('bell')}${subscribed ? '已订阅' : '订阅'}</button>
                 <a class="btn btn--ghost" href="publish.html?target=${encodeURIComponent(article.no)}&mode=debate">${SN.icon('flag')}发起论战</a>
                 <button class="btn btn--quiet" data-report>${SN.icon('flag')}举报</button>
+                <button class="btn btn--quiet" data-open-likers>谁赞过</button>
+                <button class="btn btn--quiet" data-open-dislikers>谁踩过</button>
               `}
             </div>
 
@@ -106,7 +108,8 @@
             <h4>评分 / SCORE</h4>
             <div class="score-box" style="padding:14px;gap:14px"><div class="score-box__num" style="font-size:38px">${score.toFixed(1)}</div><div class="score-box__meta"><div>${status.label} · 有效票 ${article.up + article.down}</div><div class="score-box__bar"><span style="width:${Math.max(4, Math.min(100, (score + 12.5) / 25 * 100))}%"></span></div><div>K=12.5 · C=15</div></div></div>
             <dl class="data-list" style="margin-top:12px"><div class="data-row"><dt>有效赞</dt><dd>${article.up}</dd></div><div class="data-row"><dt>有效踩</dt><dd>${article.down}</dd></div><div class="data-row"><dt>总票数</dt><dd>${article.up + article.down}</dd></div><div class="data-row"><dt>状态</dt><dd>${status.label}</dd></div></dl>
-            <a class="text-link" style="margin-top:12px" href="about.html#scoring">评分细则 ${SN.icon('arrow')}</a>
+            <div class="row" style="gap:14px;margin-top:10px"><button class="text-link" style="border:0;background:none;padding:0" type="button" data-open-likers>谁赞过 ${SN.icon('arrow')}</button><button class="text-link" style="border:0;background:none;padding:0" type="button" data-open-dislikers>谁踩过</button></div>
+            <a class="text-link" style="margin-top:10px" href="about.html#scoring">评分细则 ${SN.icon('arrow')}</a>
           </div>
           ${article.journal ? `<div class="panel"><h4>收录于</h4><p class="serif" style="font-size:16px;line-height:1.5;margin-bottom:8px">${SN.esc(article.journal)}</p><p class="small muted" style="line-height:1.7;margin-bottom:10px">本期主题：边界与代价</p><a class="text-link" href="journals.html">查看目录 ${SN.icon('arrow')}</a></div>` : ''}
           <div class="panel">
@@ -116,12 +119,12 @@
           </div>
           <div class="panel">
             <h4>关键词 / TAGS</h4>
-            <div class="row" style="gap:6px">${article.tags.map((t) => `<a class="tag" href="search.html?q=${encodeURIComponent(t)}">${SN.esc(t)}</a>`).join('')}</div>
+            <div class="row" style="gap:6px">${article.tags.map((t) => `<a class="tag" href="library.html?tag=${encodeURIComponent(t)}">${SN.esc(t)}</a>`).join('')}</div>
           </div>
           <div class="panel">
             <h4>作者</h4>
             <div class="row" style="gap:10px">${SN.avatar(article.author.name, article.author.color)}<div><strong style="font-size:11px">${SN.esc(article.author.name)}</strong><div class="tiny muted">${article.author.kind === 'virtual' ? '虚拟身份' : '本尊身份'}</div></div></div>
-            <a class="text-link" style="margin-top:10px" href="profile.html">查看主页 ${SN.icon('arrow')}</a>
+            <a class="text-link" style="margin-top:10px" href="${SN.authorHref(article.author)}">${article.author.kind === 'virtual' ? '查看身份主页' : '查看作者主页'} ${SN.icon('arrow')}</a>
           </div>
           ${owner ? '' : `<div class="notice">本文属于 ${z.key} 区。${z.key === 'A' ? 'A 区只接受本尊身份投稿，审核标准较严。' : z.key === 'D' ? '论战文章须与目标文章的作者身份类别一致。' : '如发现分区不符，可通过举报告知编辑。'}</div>`}
         </aside>
@@ -152,6 +155,12 @@
     if (sub) sub.addEventListener('click', () => { subscribed = !subscribed; render(); SN.toast(subscribed ? '已订阅作者' : '已取消订阅'); });
     const report = SN.qs('[data-report]');
     if (report) report.addEventListener('click', reportModal);
+    SN.qsa('[data-open-likers]').forEach((b) => b.addEventListener('click', () => {
+      SN.openPeopleModal('赞过这篇文章的人', '共 ' + article.up + ' 人赞过。这里展示最近 6 位（示例数据）。', SN.allPeople().slice(0, 6).map((p) => p.id));
+    }));
+    SN.qsa('[data-open-dislikers]').forEach((b) => b.addEventListener('click', () => {
+      SN.openPeopleModal('踩过这篇文章的人', '共 ' + article.down + ' 人踩过。这里展示最近 6 位（示例数据）。', SN.allPeople().slice(0, 6).map((p) => p.id));
+    }));
     const withdraw = SN.qs('[data-withdraw]');
     if (withdraw) withdraw.addEventListener('click', () => {
       SN.openModal(`<h2>撤回这篇文章？</h2><p class="m-sub">撤回后文章将被删除，阅读页与引用关系会显示“目标已消失”。此操作不可撤销。</p><div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" data-close>取消</button><button class="btn btn--accent" data-confirm-withdraw>确认撤回</button></div>`);

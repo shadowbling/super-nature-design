@@ -2,72 +2,183 @@
   const SN = window.SN;
   const d = SN.data;
   const params = new URLSearchParams(location.search);
-  const isSelf = params.get('me') === '1' || !params.get('id');
-  const user = isSelf ? d.users.u10086 : (d.users[params.get('id')] || d.users.palala);
+  const targetId = params.get('id') || 'u10086';
+  const isSelf = targetId === 'u10086';
+  const user = SN.person(targetId) || d.users.u10086;
+
+  const themes = ['forest', 'vermilion', 'indigo', 'gold', 'violet'];
+  const patterns = ['grid', 'ridge', 'stars'];
+  let theme = readPref('sn_profile_theme', isSelf ? 'forest' : themes[hash(user.id) % themes.length]);
+  let pattern = readPref('sn_profile_pattern', 'grid');
   let tab = 'articles';
+
+  function readPref(key, fallback) {
+    try {
+      const v = localStorage.getItem(key);
+      return v || fallback;
+    } catch (e) { return fallback; }
+  }
+
+  function hash(s) {
+    let n = 0;
+    for (let i = 0; i < s.length; i++) n = (n * 31 + s.charCodeAt(i)) % 997;
+    return n;
+  }
+
+  function worksFor(user) {
+    return d.articles.filter((a) => a.author.name === user.name && a.status !== '待审核');
+  }
+
+  function quoteFor(user) {
+    const first = String(user.bio || '').split('。')[0];
+    return first ? first + '。' : '把设定写成可以被引用的文献。';
+  }
+
+  function badgesFor(user) {
+    if (isSelf) {
+      return [['管理员', 'gold'], ['季刊作者 ×3', 'pine'], ['2026 冬季刊收录', ''], ['收藏家', '']];
+    }
+    return [[user.role || '作者', user.role && user.role.includes('管理员') ? 'gold' : 'pine'], ['2024 入驻', '']];
+  }
 
   window.SN_PAGE = function () {
     render();
   };
 
   function render() {
-    const works = d.articles.filter((a) => a.author.name === user.name && a.status !== '待审核');
+    const works = worksFor(user);
     const ids = d.identities.filter((i) => i.owner === user.id);
+    const fallback = d.users.palala;
+    const worksCount = user.works != null ? user.works : works.length;
+    const followers = user.followers || 0;
+    const following = user.following || 0;
+    const likes = works.reduce((s, a) => s + a.up, 0);
+
+    const activity = [
+      { text: '发表了《' + (works[0] ? works[0].title.slice(0, 16) + '…' : '新文章') + '》', time: '2 小时前', href: works[0] ? SN.articleHref(works[0]) : '#profile-body' },
+      { text: '评论了 SN-C-20261205-6M4P', time: '昨天', href: 'article.html?id=a8' },
+      { text: '应征 2027 春季刊「传承与误读」', time: '3 天前', href: 'journals.html' },
+      { text: '身份“某位古神”通过审核', time: '5 天前', href: 'identity.html?id=i6' }
+    ];
+
     const main = document.getElementById('main');
     main.innerHTML = `
       <div class="container">
+        <div class="profile-banner theme-${theme} pattern-${pattern}" id="profile-banner">
+          <span class="pb-mark">SN</span>
+          <div class="pb-copy"><span>PERSONAL ARCHIVE / 个人档案</span><strong>${SN.esc(user.name)}</strong><em>“${SN.esc(quoteFor(user))}”</em></div>
+          <span class="pb-no">${isSelf ? 'NO. 001086' : 'NO. ' + String(hash(user.id) % 900 + 100).padStart(3, '0')}</span>
+          ${isSelf ? `<button class="pb-edit" type="button" data-decor>${SN.icon('edit')}编辑装饰</button>` : ''}
+        </div>
+
         <div class="profile-head">
           ${SN.avatar(user.name, user.color, 'xl')}
           <div>
-            <div class="p-name"><h1>${SN.esc(user.name)}</h1>${user.role.includes('管理员') ? '<span class="badge badge--gold">管理员</span>' : '<span class="badge badge--ink">作者</span>'}<span class="small muted">@${SN.esc(user.handle)}</span></div>
+            <div class="p-name"><h1>${SN.esc(user.name)}</h1><span class="small muted">@${SN.esc(user.handle || user.id)}</span></div>
+            <div class="p-badges">${badgesFor(user).map((b) => `<span class="profile-badge ${b[1]}">${SN.esc(b[0])}</span>`).join('')}</div>
             <p class="p-bio">${SN.esc(user.bio)}</p>
-            <div class="p-meta"><span>${user.joined} 加入</span><span>${user.works} 篇作品</span><span>${SN.num(user.followers)} 关注者</span><span>关注 ${user.following}</span></div>
+            <div class="p-meta">
+              <span>${user.joined || '2024-03-18'} 加入</span>
+              <span>${worksCount} 篇作品</span>
+              <a href="connections.html?tab=followers&id=${encodeURIComponent(user.id)}">${SN.num(followers)} 关注者 / 观众</a>
+              <a href="connections.html?tab=following&id=${encodeURIComponent(user.id)}">关注 ${following}</a>
+            </div>
           </div>
-          <div class="p-actions">${isSelf ? `<a class="btn btn--ghost" href="settings.html">${SN.icon('settings')}编辑资料</a><a class="btn" href="publish.html">${SN.icon('plus')}投稿</a>` : `<button class="btn" data-follow>关注</button><a class="btn btn--ghost" href="mailbox.html">${SN.icon('mail')}私信</a>`}</div>
+          <div class="p-actions">
+            ${isSelf
+              ? `<a class="btn btn--ghost" href="settings.html">${SN.icon('settings')}编辑资料</a><a class="btn" href="publish.html">${SN.icon('plus')}投稿</a>`
+              : `<button class="btn" type="button" data-follow>关注</button><a class="btn btn--ghost" href="chat.html?user=${encodeURIComponent(user.id)}">${SN.icon('message')}私信</a>`}
+          </div>
         </div>
 
         <div class="stat-grid" style="margin-top:22px">
-          <div class="stat-cell"><b>${user.works}</b><span>篇文献</span></div>
-          <div class="stat-cell"><b>${ids.length}</b><span>个身份</span></div>
-          <div class="stat-cell"><b>${SN.num(user.followers)}</b><span>关注者</span></div>
-          <div class="stat-cell"><b>${works.reduce((s, a) => s + a.up, 0)}</b><span>累计获赞</span></div>
+          <a class="stat-cell is-link" href="#profile-body"><b>${worksCount}</b><span>篇文献</span></a>
+          <button class="stat-cell is-link" type="button" data-jump-tab="identities"><b>${ids.length}</b><span>个身份</span></button>
+          <a class="stat-cell is-link" href="connections.html?tab=followers&id=${encodeURIComponent(user.id)}"><b>${SN.num(followers)}</b><span>关注者 / 观众</span></a>
+          <button class="stat-cell is-link" type="button" data-profile-likers><b>${SN.num(likes)}</b><span>累计获赞</span></button>
         </div>
 
         <div class="profile-grid">
           <div>
-            <div class="tabs profile-tabs"><button class="tab ${tab === 'articles' ? 'is-active' : ''}" data-tab="articles">文章 <span class="tiny dim">${works.length}</span></button><button class="tab ${tab === 'identities' ? 'is-active' : ''}" data-tab="identities">身份 <span class="tiny dim">${ids.length}</span></button><button class="tab ${tab === 'about' ? 'is-active' : ''}" data-tab="about">关于</button>${isSelf ? `<button class="tab ${tab === 'saved' ? 'is-active' : ''}" data-tab="saved">收藏</button>` : ''}</div>
+            <div class="tabs profile-tabs">
+              <button class="tab ${tab === 'articles' ? 'is-active' : ''}" data-tab="articles">文章 <span class="tiny dim">${works.length}</span></button>
+              <button class="tab ${tab === 'identities' ? 'is-active' : ''}" data-tab="identities">身份 <span class="tiny dim">${ids.length}</span></button>
+              <button class="tab ${tab === 'about' ? 'is-active' : ''}" data-tab="about">关于</button>
+              ${isSelf ? `<button class="tab ${tab === 'saved' ? 'is-active' : ''}" data-tab="saved">收藏</button>` : ''}
+            </div>
             <div id="profile-body" style="margin-top:8px">${body(works, ids)}</div>
           </div>
           <aside class="profile-side">
-            <div class="panel"><div class="side-title"><h3>身份</h3><a class="text-link" href="identities.html">管理 ${SN.icon('arrow')}</a></div>${ids.slice(0, 3).map((i) => `<div class="identity-card" style="margin-bottom:8px"><div class="identity-card__head">${SN.avatar(i.name, i.color, 'sm')}<div><h4>${SN.esc(i.name)}</h4><span>${i.kind === 'virtual' ? 'VIRTUAL' : 'SELF'} · ${i.role}</span></div></div></div>`).join('')}</div>
-            <div class="panel"><div class="side-title"><h3>最近动态</h3><span>ACTIVITY</span></div>${[
-              ['发表了《' + (works[0] ? works[0].title.slice(0, 14) + '…' : '新文章') + '》', '2 小时前'],
-              ['评论了 SN-C-20261205-6M4P', '昨天'],
-              ['应征 2027 春季刊', '3 天前'],
-              ['身份“某位古神”通过审核', '5 天前']
-            ].map((a) => `<div style="padding:9px 0;border-bottom:1px solid var(--rule)"><p style="font-size:11px;line-height:1.6">${SN.esc(a[0])}</p><span class="tiny dim">${a[1]}</span></div>`).join('')}</div>
+            <div class="panel">
+              <div class="side-title"><h3>身份</h3>${isSelf ? '<a class="text-link" href="identities.html">管理 ' + SN.icon('arrow') + '</a>' : '<span>IDENTITIES</span>'}</div>
+              ${ids.length ? ids.slice(0, 3).map((i) => `<a class="identity-card" style="margin-bottom:8px" href="identity.html?id=${i.id}"><div class="identity-card__head">${SN.avatar(i.name, i.color, 'sm')}<div><h4>${SN.esc(i.name)}</h4><span>${i.kind === 'virtual' ? 'VIRTUAL' : 'SELF'} · ${i.role}</span></div><span class="identity-card__arrow">${SN.icon('arrow')}</span></div></a>`).join('') : '<p class="small muted">这个用户还没有公开身份。</p>'}
+            </div>
+            <div class="panel">
+              <div class="side-title"><h3>最近动态</h3><span>ACTIVITY</span></div>
+              ${activity.map((a) => `<a class="activity-link" href="${a.href}"><p>${SN.esc(a.text)}</p><span>${a.time}</span></a>`).join('')}
+            </div>
             <div class="quote-block"><p>“写设定的人，最终都要回答一个问题：这个世界凭什么值得被记住。”</p><cite>—— ${SN.esc(user.name)}</cite></div>
           </aside>
         </div>
       </div>`;
 
-    SN.qsa('[data-tab]').forEach((btn) => btn.addEventListener('click', () => {
-      tab = btn.dataset.tab;
-      render();
-    }));
+    SN.qsa('[data-tab]').forEach((btn) => btn.addEventListener('click', () => { tab = btn.dataset.tab; render(); }));
+    SN.qsa('[data-jump-tab]').forEach((btn) => btn.addEventListener('click', () => { tab = btn.dataset.jumpTab; render(); }));
     SN.qsa('[data-follow]').forEach((b) => b.addEventListener('click', () => { b.textContent = '已关注'; b.classList.add('is-on'); SN.toast('已关注'); }));
+    SN.qsa('[data-profile-likers]').forEach((b) => b.addEventListener('click', () => {
+      SN.openPeopleModal('最近点赞的人', '这里汇总了给 ' + SN.esc(user.name) + ' 的文章点赞的读者（示例 8 位）。', SN.allPeople().slice(0, 8).map((p) => p.id));
+    }));
+    SN.qsa('[data-decor]').forEach((b) => b.addEventListener('click', openDecor));
   }
 
   function body(works, ids) {
     if (tab === 'identities') {
-      return `<div class="identity-list" style="margin-top:12px">${ids.map((i) => `<div class="identity-row">${SN.avatar(i.name, i.color)}<div><h3>${SN.esc(i.name)}</h3><p>${SN.esc(i.desc)}</p></div><div class="meta"><span class="badge ${i.kind === 'virtual' ? 'badge--ink' : 'badge--pine'}">${i.kind === 'virtual' ? '虚拟身份' : '本尊'}</span><span>${i.works} 篇</span></div><div class="act"><a class="text-link" href="profile.html">查看 ${SN.icon('arrow')}</a></div></div>`).join('')}</div>`;
+      return `<div class="identity-list" style="margin-top:12px">${ids.map((i) => `<div class="identity-row">${SN.avatar(i.name, i.color)}<div><h3>${SN.esc(i.name)}</h3><p>${SN.esc(i.desc)}</p></div><div class="meta"><span class="badge ${i.kind === 'virtual' ? 'badge--ink' : 'badge--pine'}">${i.kind === 'virtual' ? '虚拟身份' : '本尊'}</span><span>${i.works} 篇</span></div><div class="act"><a class="text-link" href="identity.html?id=${i.id}">查看作品 ${SN.icon('arrow')}</a></div></div>`).join('')}</div>`;
     }
     if (tab === 'about') {
-      return `<div class="panel" style="margin-top:12px"><h3 style="font-size:17px;margin-bottom:10px">关于 ${SN.esc(user.name)}</h3><p class="small" style="line-height:1.9;color:var(--ink-2)">${SN.esc(user.bio)}</p><dl class="data-list" style="margin-top:16px"><div class="data-row"><dt>加入时间</dt><dd>${user.joined}</dd></div><div class="data-row"><dt>主要分区</dt><dd>A 区 · 严肃文献 / C 区 · 设定分享</dd></div><div class="data-row"><dt>身份类型</dt><dd>本尊 + 1 个虚拟身份</dd></div><div class="data-row"><dt>季刊收录</dt><dd>3 次</dd></div></dl></div>`;
+      const virtuals = ids.filter((i) => i.kind === 'virtual').length;
+      return `<div class="panel" style="margin-top:12px"><h3 style="font-size:17px;margin-bottom:10px">关于 ${SN.esc(user.name)}</h3><p class="small" style="line-height:1.9;color:var(--ink-2)">${SN.esc(user.bio)}</p><dl class="data-list" style="margin-top:16px"><div class="data-row"><dt>加入时间</dt><dd>${user.joined || '2024-03-18'}</dd></div><div class="data-row"><dt>主要分区</dt><dd>${isSelf ? 'A 区 · 严肃文献 / C 区 · 设定分享' : 'B 区 · 指点江山 / C 区 · 设定分享'}</dd></div><div class="data-row"><dt>身份类型</dt><dd>${isSelf ? '本尊 + ' + virtuals + ' 个虚拟身份' : (user.role || '作者')}</dd></div><div class="data-row"><dt>季刊收录</dt><dd>${isSelf ? '3 次' : '—'}</dd></div></dl></div>`;
     }
     if (tab === 'saved') {
       return `<div class="article-list" style="margin-top:12px">${d.articles.slice(4, 8).map((a, i) => SN.articleRow(a, i + 1)).join('')}</div>`;
     }
     return `<div class="article-list" style="margin-top:12px">${works.slice(0, 6).map((a, i) => SN.articleRow(a, i + 1)).join('') || SN.empty('还没有发表文章', '通过审核的文章会显示在这里。')}</div>`;
+  }
+
+  function openDecor() {
+    SN.openModal(`<p class="eyebrow">DECORATION / 主页装饰</p><h2 style="margin-top:8px">给主页换一套气质</h2><p class="m-sub">选择封面主题与纹理。装饰只影响你的主页封面，不影响文章与身份。</p>
+      <div class="decor-section"><h3>封面主题</h3><div class="decor-swatches">
+        ${[['forest', '松墨'], ['vermilion', '朱砂'], ['indigo', '靛青'], ['gold', '赭金'], ['violet', '紫檀']].map((t) => `<button class="decor-swatch ${t[0]} ${theme === t[0] ? 'is-active' : ''}" type="button" data-decor-theme="${t[0]}"><span>${t[1]}</span></button>`).join('')}
+      </div></div>
+      <div class="decor-section"><h3>封面纹理</h3><div class="decor-patterns">
+        ${[['grid', '档案格线'], ['ridge', '山形'], ['stars', '星图']].map((p) => `<button class="decor-pattern ${pattern === p[0] ? 'is-active' : ''}" type="button" data-decor-pattern="${p[0]}">${p[1]}</button>`).join('')}
+      </div></div>
+      <div class="row" style="justify-content:flex-end;margin-top:22px"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn btn--accent" type="button" data-decor-save>保存装饰</button></div>`);
+
+    let nextTheme = theme;
+    let nextPattern = pattern;
+    const preview = document.getElementById('profile-banner');
+    const apply = () => {
+      if (preview) preview.className = 'profile-banner theme-' + nextTheme + ' pattern-' + nextPattern;
+    };
+    SN.qsa('[data-decor-theme]').forEach((b) => b.addEventListener('click', () => {
+      nextTheme = b.dataset.decorTheme;
+      SN.qsa('[data-decor-theme]').forEach((x) => x.classList.toggle('is-active', x === b));
+      apply();
+    }));
+    SN.qsa('[data-decor-pattern]').forEach((b) => b.addEventListener('click', () => {
+      nextPattern = b.dataset.decorPattern;
+      SN.qsa('[data-decor-pattern]').forEach((x) => x.classList.toggle('is-active', x === b));
+      apply();
+    }));
+    const save = SN.qs('[data-decor-save]');
+    if (save) save.addEventListener('click', () => {
+      theme = nextTheme;
+      pattern = nextPattern;
+      try { localStorage.setItem('sn_profile_theme', theme); localStorage.setItem('sn_profile_pattern', pattern); } catch (e) { /* ignore */ }
+      SN.closeModal();
+      render();
+      SN.toast('主页装饰已保存');
+    });
   }
 })();

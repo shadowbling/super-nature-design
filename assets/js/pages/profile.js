@@ -8,8 +8,8 @@
 
   const themes = ['forest', 'vermilion', 'indigo', 'gold', 'violet'];
   const patterns = ['grid', 'ridge', 'stars'];
-  let theme = readPref('sn_profile_theme', isSelf ? 'forest' : themes[hash(user.id) % themes.length]);
-  let pattern = readPref('sn_profile_pattern', 'grid');
+  let theme = isSelf ? readPref('sn_profile_theme', 'forest') : themes[hash(user.id) % themes.length];
+  let pattern = isSelf ? readPref('sn_profile_pattern', 'grid') : 'grid';
   let tab = 'articles';
 
   function readPref(key, fallback) {

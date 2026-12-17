@@ -15,9 +15,9 @@
 
 GitHub 仓库（公开静态镜像）：https://github.com/shadowbling/super-nature-design
 
-**临时备用地址：** https://9bddf2af8b5ffb.app.lhr.life/review.html
+**临时备用地址：** 已停用（localhost.run 隧道已回收）。
 
-> 主地址由 GitHub Pages 提供，只要仓库和 Pages 不关闭就长期有效；临时备用地址由 localhost.run 提供，可能在隧道重连后变化。若主地址暂时打不开，可先用备用地址，或按文末“本地运行”启动。
+> 主地址由 GitHub Pages 提供，只要仓库和 Pages 不关闭就长期有效。若主地址暂时打不开，可按文末“本地运行”启动，或等待 GitHub Pages 恢复；不再依赖本机隧道。
 
 ## 页面清单
 

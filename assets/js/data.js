@@ -221,6 +221,36 @@
       status: '正常', download: false, original: true, cited: ['a9', 'a12'], citedBy: []
     },
     {
+      id: 'a21', no: 'SN-C-20261202-4Q7M', zone: 'C',
+      title: '一张被误画了三次的地图：边境测绘笔记',
+      subtitle: '当边界线开始自己移动，测绘员该相信哪一版',
+      abstract: '本文整理三份互相矛盾的边境地图，讨论地底隧道网络中的“可通行边界”如何随热泉周期变化。作者作为边境测绘员，记录了自己在第三次复测时发现坐标漂移的过程。',
+      author: { name: '边境测绘员', kind: 'virtual', id: 'i11', avatar: '边', color: 'c1' },
+      tags: ['地理', '测绘', '设定集', '地底世界'],
+      up: 42, down: 4, views: 3210, comments: 6, date: '2026-12-02',
+      status: '正常', download: false, original: true, cited: ['a7'], citedBy: []
+    },
+    {
+      id: 'a22', no: 'SN-C-20261124-2H6R', zone: 'C',
+      title: '被删掉的第 37 页：一份虚构档案馆的残卷说明',
+      subtitle: '档案不会说谎，但装订工可能',
+      abstract: '本文以旧档案馆员的视角，说明一份虚构地方志缺失第 37 页的几种可能：虫蛀、政治删改、装订错位，以及作者本人在晚年主动抽走。文章把“缺失”本身当作可引用的档案信息。',
+      author: { name: '旧档案馆员', kind: 'virtual', id: 'i12', avatar: '旧', color: 'c1' },
+      tags: ['档案', '叙事学', '设定集', '不可靠叙述'],
+      up: 33, down: 2, views: 2870, comments: 9, date: '2026-11-24',
+      status: '正常', download: false, original: true, cited: ['a16'], citedBy: []
+    },
+    {
+      id: 'a23', no: 'SN-B-20261120-9J4C', zone: 'B',
+      title: '读者笔记：为什么我总是在第七次重读时才看懂设定',
+      subtitle: '迟到的读者，也有迟到的心得',
+      abstract: '本文从“第七位读者”的视角出发，讨论复杂设定集为什么常常在第二次、第三次阅读时才显出结构，以及作者是否应该把这种迟到的理解视为失败。',
+      author: { name: '第七位读者', kind: 'virtual', id: 'i13', avatar: '七', color: 'c1' },
+      tags: ['读者研究', '设定', '叙事学'],
+      up: 27, down: 1, views: 2140, comments: 7, date: '2026-11-20',
+      status: '正常', download: false, original: true, cited: ['a1', 'a2'], citedBy: []
+    },
+    {
       id: 'a16', no: 'SN-A-20261122-5D8Q', zone: 'A',
       title: '被隐藏的设定：论“不可靠叙述”在虚构文献中的合法性',
       subtitle: '当作者故意让档案说谎，读者还能引用它吗',

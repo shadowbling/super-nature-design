@@ -22,7 +22,7 @@
             <h1>${SN.esc(post.title)}</h1>
             <div class="article-byline" style="border-bottom:0;padding-bottom:16px">${SN.avatar(post.author.name, post.author.color)}<div class="who"><strong>${SN.esc(post.author.name)}</strong><span>频道 · 第 #${post.id.replace('p', '')} 号帖子</span></div><div class="meta"><span>${post.views} 浏览</span><span>${post.likes} 赞</span></div></div>
             <div class="post-body">${post.content.map((p) => `<p>${SN.esc(p)}</p>`).join('')}</div>
-            ${post.linked ? (() => { const a = SN.article(post.linked); return a ? `<a class="post-link-card" href="${SN.articleHref(a)}"><span class="no">${SN.esc(a.no)}</span><div><h4>${SN.esc(a.title)}</h4><div class="tiny muted">关联文章 · ${SN.zone(a.zone).name}</div></div><span style="margin-left:auto">${SN.icon('arrow')}</span></a>` : ''; })() : ''}
+            ${post.linked ? (() => { const a = SN.article(post.linked); return a ? `<a class="post-link-card" href="${SN.articleHref(a)}" target="_blank" rel="noopener"><span class="no">${SN.esc(a.no)}</span><div><h4>${SN.esc(a.title)}</h4><div class="tiny muted">关联文章 · ${SN.zone(a.zone).name}</div></div><span style="margin-left:auto">${SN.icon('arrow')}</span></a>` : ''; })() : ''}
             <div class="article-actions" style="border-top:1px solid var(--rule);margin-top:22px">
               <button class="btn btn--ghost" data-like>${SN.icon('heart')} 赞 <span>${post.likes}</span></button>
               <button class="btn btn--ghost" data-save>${SN.icon('bookmark')}收藏</button>
@@ -41,7 +41,7 @@
         </div>
         <aside class="home-side">
           <div class="panel"><div class="side-title"><h3>频道规则</h3><span>RULES</span></div><p class="small muted" style="line-height:1.85">可以短，可以不严谨，但要具体。求助请说明你已经试过什么；吐槽请对准问题，不要对准人。</p></div>
-          <div class="panel"><div class="side-title"><h3>同话题帖子</h3><span>RELATED</span></div>${d.posts.filter((p) => p.id !== post.id).slice(0, 4).map((p) => `<a href="channel-post.html?id=${p.id}" style="display:block;padding:9px 0;border-bottom:1px solid var(--rule);font-size:11.5px;line-height:1.55">${SN.esc(p.title)}</a>`).join('')}</div>
+          <div class="panel"><div class="side-title"><h3>同话题帖子</h3><span>RELATED</span></div>${d.posts.filter((p) => p.id !== post.id).slice(0, 4).map((p) => `<a href="channel-post.html?id=${p.id}" target="_blank" rel="noopener" style="display:block;padding:9px 0;border-bottom:1px solid var(--rule);font-size:11.5px;line-height:1.55">${SN.esc(p.title)}</a>`).join('')}</div>
           <div class="panel"><div class="side-title"><h3>发一个帖子</h3><span>POST</span></div><p class="small muted" style="margin-bottom:12px">短内容不必写成文章，但最好说清楚你遇到了什么问题。</p><a class="btn btn--block" href="channel.html">${SN.icon('plus')}去频道发帖</a></div>
         </aside>
       </div>`;

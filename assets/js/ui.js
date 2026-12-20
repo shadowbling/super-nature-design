@@ -11,6 +11,22 @@
     }[c]));
   };
 
+  SN.auth = {
+    key: 'sn_auth',
+    isLoggedIn() {
+      try { return localStorage.getItem(this.key) === '1'; } catch (e) { return false; }
+    },
+    login() {
+      try { localStorage.setItem(this.key, '1'); } catch (e) { /* ignore */ }
+    },
+    logout() {
+      try { localStorage.setItem(this.key, '0'); } catch (e) { /* ignore */ }
+    },
+    gate(title, desc) {
+      return '<section class="page-head"><div class="container"><div class="auth-gate"><div class="auth-gate__mark">SN</div><p class="eyebrow">MEMBERS ONLY / 需要登录</p><h1>' + title + '</h1><p>' + desc + '</p><div class="row" style="justify-content:center;margin-top:18px"><button class="btn btn--accent" type="button" data-open-login>登录 / 注册</button><a class="btn btn--ghost" href="index.html">以游客身份逛逛</a></div><p class="tiny muted" style="margin-top:12px">演示账号：用户10086 / 123456</p></div></div></section>';
+    }
+  };
+
   SN.qs = (sel, root) => (root || document).querySelector(sel);
   SN.qsa = (sel, root) => Array.from((root || document).querySelectorAll(sel));
 
@@ -152,7 +168,7 @@
   ];
 
   SN.renderHeader = function (active) {
-    const top = '<div class="topline"><div class="container topline-inner"><div class="ticker"><span class="dot"></span><span class="label">征稿</span><p>2027 春季刊「传承与误读」正在征稿，2027.01.20 截止 · <a href="journals.html">查看要求</a></p></div><div class="topline-links"><span class="prototype-tag">DESIGN PROTOTYPE</span><a class="hide-sm" href="review.html">评审索引</a><span class="sep hide-sm"></span><a class="hide-sm" href="about.html#scoring">评分规则</a><span class="sep hide-sm"></span><a href="admin/index.html">管理后台</a></div></div></div>';
+    const top = '<div class="topline"><div class="container topline-inner"><div class="ticker"><span class="dot"></span><span class="label">征稿</span><p>2027 春季刊「传承与误读」正在征稿，2027.01.20 截止 · <a href="journals.html">查看要求</a></p></div><div class="topline-links"><span class="prototype-tag">DESIGN PROTOTYPE</span><a class="hide-sm" href="review.html">评审索引</a><span class="sep hide-sm"></span><a class="hide-sm" href="about.html#scoring">评分规则</a></div></div></div>';
     const links = nav.map(([href, label, key]) =>
       '<a href="' + href + '"' + (active === key ? ' aria-current="page"' : '') + '>' + label + '</a>'
     ).join('');
@@ -169,14 +185,14 @@
           '<a class="menu-link" href="identities.html">' + SN.icon('layers') + '身份管理</a>' +
           '<a class="menu-link" href="favorites.html">' + SN.icon('bookmark') + '收藏夹</a>' +
           '<a class="menu-link" href="history.html">' + SN.icon('clock') + '浏览历史</a>' +
-          '<a class="menu-link" href="chat.html">' + SN.icon('message') + '私信</a>' +
+          '<a class="menu-link" href="mailbox.html?section=dm">' + SN.icon('message') + '私信</a>' +
           '<a class="menu-link" href="connections.html">' + SN.icon('users') + '关注与观众</a>' +
           '<div class="menu-label">ACCOUNT</div>' +
           '<a class="menu-link" href="settings.html">' + SN.icon('settings') + '设置</a>' +
           '<button class="menu-link" type="button" data-action="logout">' + SN.icon('logout') + '退出登录</button></div></div>' +
         '<button class="icon-btn menu-btn" type="button" data-action="menu" aria-label="菜单">' + SN.icon('menu') + '</button>' +
       '</div></div>' +
-      '<nav class="mobile-nav" hidden aria-label="移动导航">' + links + '<a href="publish.html">投稿</a><a href="admin/index.html">管理后台</a></nav></header>';
+      '<nav class="mobile-nav" hidden aria-label="移动导航">' + links + '<a href="publish.html">投稿</a></nav></header>';
     return top + header;
   };
 
@@ -185,7 +201,7 @@
       '<div><div class="foot-brand"><span class="brand-seal">SN</span><strong>SUPER NATURE</strong></div><p class="foot-intro">为虚构世界建立可引用的坐标。一个由作者、读者与编辑共同维护的虚构设定文献库。</p><p class="foot-fictional">本站所有文章、期刊、身份与事件均为虚构设计示例，仅用于网站原型评审，不构成真实出版物或学术记录。</p></div>' +
       '<div class="foot-col"><h4>探索</h4><a href="library.html">文献库</a><a href="journals.html">季刊</a><a href="channel.html">频道</a><a href="debate.html">论战大厅</a></div>' +
       '<div class="foot-col"><h4>参与</h4><a href="publish.html">投稿</a><a href="identities.html">身份管理</a><a href="favorites.html">收藏夹</a><a href="history.html">浏览历史</a></div>' +
-      '<div class="foot-col"><h4>关于</h4><a href="about.html">关于本站</a><a href="about.html#scoring">评分规则</a><a href="about.html#faq">常见问题</a><a href="admin/index.html">管理后台</a></div>' +
+      '<div class="foot-col"><h4>关于</h4><a href="about.html">关于本站</a><a href="about.html#scoring">评分规则</a><a href="about.html#faq">常见问题</a><a href="review.html">评审索引</a></div>' +
       '</div><div class="foot-bottom"><span>© 2024–2026 Super Nature · 虚构设定文献库 · 设计原型 v3</span><span class="fb-links"><a href="review.html">评审索引</a><a href="about.html#privacy">隐私</a><a href="about.html#terms">使用条款</a><a href="about.html#contact">联系编辑部</a></span></div></div></footer>';
   };
 
@@ -203,9 +219,9 @@
       '<div class="article-row__main"><div class="article-row__kicker">' + SN.zoneTag(a.zone) +
         (a.journal ? '<span class="badge badge--gold">' + SN.esc(a.journal) + '</span>' : '') +
         '<span>' + SN.date(a.date) + '</span><span>·</span><span>' + SN.num(a.views) + ' 阅读</span></div>' +
-      '<h3 class="article-row__title"><a href="' + SN.articleHref(a) + '">' + SN.esc(a.title) + '</a></h3>' +
+      '<h3 class="article-row__title"><a href="' + SN.articleHref(a) + '" target="_blank" rel="noopener">' + SN.esc(a.title) + '</a></h3>' +
       '<p class="article-row__abs">' + SN.esc(abs) + '</p>' +
-      '<div class="article-row__foot"><a class="article-row__author" href="' + SN.authorHref(a.author) + '">' + SN.avatar(a.author.name, a.author.color, 'sm') + '<span>' + SN.esc(a.author.name) + '</span><span class="dim">' + (a.author.kind === 'virtual' ? '虚拟身份' : '本尊') + '</span></a>' +
+      '<div class="article-row__foot"><a class="article-row__author" href="' + SN.authorHref(a.author) + '" target="_blank" rel="noopener">' + SN.avatar(a.author.name, a.author.color, 'sm') + '<span>' + SN.esc(a.author.name) + '</span><span class="dim">' + (a.author.kind === 'virtual' ? '虚拟身份' : '本尊') + '</span></a>' +
         '<span>' + a.tags.slice(0, 2).map((t) => '<a class="tag" href="library.html?tag=' + encodeURIComponent(t) + '">' + SN.esc(t) + '</a>').join(' ') + '</span>' +
         '<span>' + SN.icon('comment') + ' ' + (a.comments || 0) + '</span></div></div>' +
       '<div class="article-row__side"><div class="article-row__score">' + s.toFixed(1) + '<small> 分</small></div><div class="article-row__votes">' + a.up + ' 赞 · ' + a.down + ' 踩</div><div class="article-row__tag">' + SN.statusBadge(status.label) + '</div></div>' +
@@ -221,8 +237,17 @@
       '<div class="cover__foot"><span>' + SN.esc(j.issue) + '</span><span>' + j.pages + ' PAGES</span></div></div>';
   };
 
+  SN.callCover = function (call) {
+    const colors = call.colors || ['#3b3420', '#141008'];
+    return '<div class="cover cover--call" style="--c1:' + colors[0] + ';--c2:' + colors[1] + '">' +
+      '<div class="cover__top"><span>' + SN.esc(call.season) + '</span><span class="cover__mark">SN</span></div>' +
+      '<span class="cover__issue">' + call.issue.replace(/[^0-9]/g, '').padStart(2, '0') + '</span>' +
+      '<div class="cover__body"><span class="cover__title">' + SN.esc(call.theme) + '</span><span class="cover__sub">' + SN.esc(call.en || 'CALL FOR PAPERS') + ' · 征稿中</span><span class="cover__rule"></span></div>' +
+      '<div class="cover__foot"><span>' + SN.esc(call.issue) + '</span><span>征稿中 · 未出刊</span></div></div>';
+  };
+
   SN.issueCard = function (j) {
-    return '<a class="issue-card" href="journal.html?id=' + j.id + '">' + SN.cover(j) +
+    return '<a class="issue-card" href="journal.html?id=' + j.id + '" target="_blank" rel="noopener">' + SN.cover(j) +
       '<div class="issue-card__meta"><h3>' + SN.esc(j.season) + ' · ' + SN.esc(j.theme) + '</h3><p>' + SN.esc(j.intro) + '</p>' +
       '<div class="meta-row"><span>' + SN.esc(j.issue) + '</span><span>' + j.articles.length + ' 篇文章</span><span>' + SN.date(j.date) + '</span></div></div></a>';
   };
@@ -256,10 +281,11 @@
 
   SN.openModal = function (html, wide) {
     const root = SN.modalRoot();
-    root.innerHTML = '<div class="modal-mask" data-close="1"><div class="modal' + (wide ? ' modal--wide' : '') + '" role="dialog" aria-modal="true">' +
+    root.innerHTML = '<div class="modal-mask"><div class="modal' + (wide ? ' modal--wide' : '') + '" role="dialog" aria-modal="true">' +
       '<button class="modal__close" type="button" data-close="1" aria-label="关闭">×</button>' + html + '</div></div>';
     const mask = SN.qs('.modal-mask', root);
-    mask.addEventListener('click', (e) => { if (e.target === mask || e.target.closest('[data-close]')) SN.closeModal(); });
+    mask.addEventListener('click', (e) => { if (e.target === mask) SN.closeModal(); });
+    SN.qsa('[data-close]', mask).forEach((btn) => btn.addEventListener('click', (e) => { e.preventDefault(); SN.closeModal(); }));
     document.addEventListener('keydown', SN._escHandler = (e) => { if (e.key === 'Escape') SN.closeModal(); });
     const first = SN.qs('input, button, select, textarea', mask);
     if (first) setTimeout(() => first.focus(), 50);
@@ -292,17 +318,13 @@
     const form = SN.qs('[data-auth-form]');
     if (form) form.addEventListener('submit', (e) => {
       e.preventDefault();
+      SN.auth.login();
       SN.toast('已登录（演示）');
       SN.closeModal();
       const u = new URL(location.href);
-      if (u.searchParams.get('guest') === '1') {
-        u.searchParams.delete('guest');
-        location.href = u.toString();
-        return;
-      }
-      const chip = SN.qs('.user-chip');
-      if (chip) chip.innerHTML = SN.avatar('用户10086', 'c1', 'sm') + '<span>用户10086</span>' + SN.icon('chevron');
-      if (typeof onSuccess === 'function') onSuccess();
+      u.searchParams.delete('guest');
+      u.searchParams.delete('owner');
+      location.href = u.toString();
     });
   };
 
@@ -312,9 +334,9 @@
       '<div class="people-list">' + people.map((p) => {
         const isUser = p.id === 'u10086';
         return '<div class="person-row">' +
-          '<a href="profile.html?id=' + encodeURIComponent(p.id) + '">' + SN.avatar(p.name, p.color || 'c1', 'sm') + '</a>' +
-          '<div><h4><a href="profile.html?id=' + encodeURIComponent(p.id) + '">' + SN.esc(p.name) + '</a></h4><span class="p-handle">@' + SN.esc(p.handle || p.id) + ' · ' + SN.esc(p.role || '读者') + '</span><p class="p-bio">' + SN.esc(p.bio || '') + '</p></div>' +
-          '<div class="p-actions">' + (isUser ? '<span class="tiny dim">你自己</span>' : '<button class="btn btn--ghost btn--sm" type="button" data-follow-person>关注</button><a class="btn btn--quiet btn--sm" href="chat.html?user=' + encodeURIComponent(p.id) + '">私信</a>') + '</div>' +
+          '<a href="profile.html?id=' + encodeURIComponent(p.id) + '" target="_blank" rel="noopener">' + SN.avatar(p.name, p.color || 'c1', 'sm') + '</a>' +
+          '<div><h4><a href="profile.html?id=' + encodeURIComponent(p.id) + '" target="_blank" rel="noopener">' + SN.esc(p.name) + '</a></h4><span class="p-handle">@' + SN.esc(p.handle || p.id) + ' · ' + SN.esc(p.role || '读者') + '</span><p class="p-bio">' + SN.esc(p.bio || '') + '</p></div>' +
+          '<div class="p-actions">' + (isUser ? '<span class="tiny dim">你自己</span>' : '<button class="btn btn--ghost btn--sm" type="button" data-follow-person>关注</button><a class="btn btn--quiet btn--sm" href="mailbox.html?section=dm&user=' + encodeURIComponent(p.id) + '">私信</a>') + '</div>' +
           '</div>';
       }).join('') + '</div>');
     SN.qsa('[data-follow-person]').forEach((b) => b.addEventListener('click', () => {
@@ -326,6 +348,20 @@
         b.textContent = '已关注';
       }
     }));
+  };
+
+  SN.openReportModal = function (target) {
+    SN.openModal('<p class="eyebrow">REPORT / 举报</p><h2 style="margin-top:8px">举报 ' + SN.esc(target) + '</h2><p class="m-sub">请选择举报类型并补充说明。处理结果会通过站内消息通知你。</p>' +
+      '<form class="auth-form" data-report-msg><div class="field"><label>举报类型</label><select class="select"><option>私信骚扰</option><option>人身攻击 / 辱骂</option><option>垃圾广告</option><option>冒充身份</option><option>其他</option></select></div><div class="field"><label>补充说明</label><textarea class="textarea" placeholder="请描述发生了什么，便于管理员核查。" style="min-height:86px"></textarea></div><div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn btn--accent" type="submit">提交举报</button></div></form>');
+    const form = SN.qs('[data-report-msg]');
+    if (form) form.addEventListener('submit', (e) => { e.preventDefault(); SN.closeModal(); SN.toast('举报已提交，工单已生成'); });
+  };
+
+  SN.openBlockModal = function (target, onConfirm) {
+    SN.openModal('<h2>拉黑 ' + SN.esc(target) + '？</h2><p class="m-sub">拉黑后对方不能给你发私信、评论你的文章或向你发起论战。你可以在设置中解除拉黑。</p>' +
+      '<div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn btn--accent" type="button" data-confirm-block>确认拉黑</button></div>');
+    const btn = SN.qs('[data-confirm-block]');
+    if (btn) btn.addEventListener('click', () => { SN.closeModal(); if (typeof onConfirm === 'function') onConfirm(); });
   };
 
   SN.toast = function (text) {

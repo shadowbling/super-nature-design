@@ -12,8 +12,9 @@
     if (headerHost) headerHost.outerHTML = SN.renderHeader(navKey);
     else document.body.insertAdjacentHTML('afterbegin', SN.renderHeader(navKey));
 
-    // 访客视图：页头不显示已登录用户
-    if (new URLSearchParams(location.search).get('guest') === '1') {
+    // 访客视图：未登录或带 ?guest=1 时，页头不显示已登录用户
+    const isGuest = new URLSearchParams(location.search).get('guest') === '1' || !SN.auth.isLoggedIn();
+    if (isGuest) {
       const bell = SN.qs('.head-actions a[href="mailbox.html"]');
       if (bell) bell.remove();
       const menu = SN.qs('.usermenu');
@@ -50,13 +51,11 @@
     document.addEventListener('click', (e) => {
       const logout = e.target.closest('[data-action="logout"]');
       if (logout) {
-        SN.toast('已退出登录（演示）');
-        const actions = SN.qs('.head-actions');
-        if (actions) {
-          const chip = SN.qs('.usermenu', actions);
-          if (chip) chip.remove();
-          actions.insertAdjacentHTML('afterbegin', '<button class="btn btn--ghost btn--sm" type="button" data-open-login>登录</button>');
-        }
+        SN.auth.logout();
+        const u = new URL(location.href);
+        u.searchParams.delete('guest');
+        u.searchParams.delete('owner');
+        location.href = u.toString();
       }
       const login = e.target.closest('[data-open-login]');
       if (login) SN.openLogin('login');

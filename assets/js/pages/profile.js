@@ -42,6 +42,7 @@
   }
 
   window.SN_PAGE = function () {
+    if (isSelf && !SN.auth.isLoggedIn()) { document.getElementById('main').innerHTML = SN.auth.gate('登录后查看个人主页', '个人主页包含你的资料、身份、收藏与私信入口，登录后即可查看。'); return; }
     render();
   };
 
@@ -87,7 +88,7 @@
           <div class="p-actions">
             ${isSelf
               ? `<a class="btn btn--ghost" href="settings.html">${SN.icon('settings')}编辑资料</a><a class="btn" href="publish.html">${SN.icon('plus')}投稿</a>`
-              : `<button class="btn" type="button" data-follow>关注</button><a class="btn btn--ghost" href="chat.html?user=${encodeURIComponent(user.id)}">${SN.icon('message')}私信</a>`}
+              : `<button class="btn" type="button" data-follow>关注</button><a class="btn btn--ghost" href="mailbox.html?section=dm&user=${encodeURIComponent(user.id)}">${SN.icon('message')}私信</a><button class="btn btn--quiet" type="button" data-block style="color:var(--danger)">拉黑</button>`}
           </div>
         </div>
 
@@ -111,11 +112,11 @@
           <aside class="profile-side">
             <div class="panel">
               <div class="side-title"><h3>身份</h3>${isSelf ? '<a class="text-link" href="identities.html">管理 ' + SN.icon('arrow') + '</a>' : '<span>IDENTITIES</span>'}</div>
-              ${ids.length ? ids.slice(0, 3).map((i) => `<a class="identity-card" style="margin-bottom:8px" href="identity.html?id=${i.id}"><div class="identity-card__head">${SN.avatar(i.name, i.color, 'sm')}<div><h4>${SN.esc(i.name)}</h4><span>${i.kind === 'virtual' ? 'VIRTUAL' : 'SELF'} · ${i.role}</span></div><span class="identity-card__arrow">${SN.icon('arrow')}</span></div></a>`).join('') : '<p class="small muted">这个用户还没有公开身份。</p>'}
+              ${ids.length ? ids.slice(0, 3).map((i) => `<a class="identity-card" style="margin-bottom:8px" href="identity.html?id=${i.id}" target="_blank" rel="noopener"><div class="identity-card__head">${SN.avatar(i.name, i.color, 'sm')}<div><h4>${SN.esc(i.name)}</h4><span>${i.kind === 'virtual' ? 'VIRTUAL' : 'SELF'} · ${i.role}</span></div><span class="identity-card__arrow">${SN.icon('arrow')}</span></div></a>`).join('') : '<p class="small muted">这个用户还没有公开身份。</p>'}
             </div>
             <div class="panel">
               <div class="side-title"><h3>最近动态</h3><span>ACTIVITY</span></div>
-              ${activity.map((a) => `<a class="activity-link" href="${a.href}"><p>${SN.esc(a.text)}</p><span>${a.time}</span></a>`).join('')}
+              ${activity.map((a) => `<a class="activity-link" href="${a.href}"${a.href.startsWith('journals') ? '' : ' target="_blank" rel="noopener"'}><p>${SN.esc(a.text)}</p><span>${a.time}</span></a>`).join('')}
             </div>
             <div class="quote-block"><p>“写设定的人，最终都要回答一个问题：这个世界凭什么值得被记住。”</p><cite>—— ${SN.esc(user.name)}</cite></div>
           </aside>
@@ -125,6 +126,13 @@
     SN.qsa('[data-tab]').forEach((btn) => btn.addEventListener('click', () => { tab = btn.dataset.tab; render(); }));
     SN.qsa('[data-jump-tab]').forEach((btn) => btn.addEventListener('click', () => { tab = btn.dataset.jumpTab; render(); }));
     SN.qsa('[data-follow]').forEach((b) => b.addEventListener('click', () => { b.textContent = '已关注'; b.classList.add('is-on'); SN.toast('已关注'); }));
+    SN.qsa('[data-block]').forEach((b) => b.addEventListener('click', () => {
+      SN.openBlockModal(user.name, () => {
+        b.textContent = '已拉黑';
+        b.disabled = true;
+        SN.toast('已拉黑 ' + user.name);
+      });
+    }));
     SN.qsa('[data-profile-likers]').forEach((b) => b.addEventListener('click', () => {
       SN.openPeopleModal('最近点赞的人', '这里汇总了给 ' + SN.esc(user.name) + ' 的文章点赞的读者（示例 8 位）。', SN.allPeople().slice(0, 8).map((p) => p.id));
     }));
@@ -133,7 +141,7 @@
 
   function body(works, ids) {
     if (tab === 'identities') {
-      return `<div class="identity-list" style="margin-top:12px">${ids.map((i) => `<div class="identity-row">${SN.avatar(i.name, i.color)}<div><h3>${SN.esc(i.name)}</h3><p>${SN.esc(i.desc)}</p></div><div class="meta"><span class="badge ${i.kind === 'virtual' ? 'badge--ink' : 'badge--pine'}">${i.kind === 'virtual' ? '虚拟身份' : '本尊'}</span><span>${i.works} 篇</span></div><div class="act"><a class="text-link" href="identity.html?id=${i.id}">查看作品 ${SN.icon('arrow')}</a></div></div>`).join('')}</div>`;
+      return `<div class="identity-list" style="margin-top:12px">${ids.map((i) => `<div class="identity-row">${SN.avatar(i.name, i.color)}<div><h3>${SN.esc(i.name)}</h3><p>${SN.esc(i.desc)}</p></div><div class="meta"><span class="badge ${i.kind === 'virtual' ? 'badge--ink' : 'badge--pine'}">${i.kind === 'virtual' ? '虚拟身份' : '本尊'}</span><span>${i.works} 篇</span></div><div class="act"><a class="text-link" href="identity.html?id=${i.id}" target="_blank" rel="noopener">查看作品 ${SN.icon('arrow')}</a></div></div>`).join('')}</div>`;
     }
     if (tab === 'about') {
       const virtuals = ids.filter((i) => i.kind === 'virtual').length;

@@ -326,6 +326,8 @@
   const currentCall = {
     issue: '总第 13 期', season: '2027 春季刊', theme: '传承与误读',
     deadline: '2027-01-20', daysLeft: 38, status: '征稿中',
+    submitted: 186, editor: '帕拉拉', en: 'CALL FOR PAPERS',
+    colors: ['#3b3420', '#141008'],
     intro: '我们寻找那些被后来者读错、传错、却因此长出新枝的设定。可以是一篇正式论文，也可以是一份带着批注的旧档案。'
   };
 
@@ -401,6 +403,21 @@
     }
   ];
 
+  const channelReplies = [
+    { postId: 'p1', unread: 1, replies: [
+      { name: '用户10086', color: 'c1', time: '1 小时前', text: '蒙太奇的关键不是碎，而是碎片之间必须有可以被读者自行缝合的缝。否则就只是作者在故弄玄虚。', likes: 9 },
+      { name: '帕拉拉', color: 'c2', time: '2 小时前', text: 'SN-A-20261212-8F3K 的注释部分确实很像档案。不过那篇的正文还是太“论文”了，蒙太奇感主要来自引文。', likes: 5 },
+      { name: '黑猫不睡', color: 'c3', time: '1 小时前', text: '同意，正文和注释是两种声音。下次想试试让注释反过来推翻正文。', likes: 2 }
+    ] },
+    { postId: 'p3', unread: 0, replies: [
+      { name: '用户10086', color: 'c1', time: '昨天', text: '没有森林的话，气压弩和短矛其实已经能覆盖大部分单兵场景；缺的是可靠的点火装置。', likes: 6 },
+      { name: '矮人铁匠', color: 'c5', time: '昨天', text: '硫化物矿多，点火反而是强项，问题在密封和连续供气。', likes: 4 }
+    ] },
+    { postId: 'p4', unread: 0, replies: [
+      { name: '黑猫不睡', color: 'c3', time: '2 天前', text: '自查清单很有用，建议再加一条：确认你的引用编号没有指向已删除的文章。', likes: 7 }
+    ] }
+  ];
+
   const notifications = [
     { id: 'n1', kind: '审核', title: '你的文章《潮汐图书馆》已进入 C 区审核队列', body: '预计 24 小时内完成初审。审核期间可在“我的投稿”中查看状态。', date: '2026-12-13 10:22', unread: true, from: '编辑部' },
     { id: 'n2', kind: '评论', title: '黑猫不睡回复了你的评论', body: '“同意，尤其是关于‘可被读者自行缝合’的那部分。”', date: '2026-12-13 09:58', unread: true, from: '黑猫不睡' },
@@ -446,6 +463,37 @@
   ];
 
   const admin = {
+    admins: [
+      { id: 'u10086', name: '用户10086', role: '超级管理员', level: 1, status: '正常', email: 'user10086@example.com', since: '2024-03-18', lastLogin: '2026-12-17 15:42', password: '123456' },
+      { id: 'palala', name: '帕拉拉', role: '内容编辑', level: 2, status: '正常', email: 'palala@example.com', since: '2024-04-02', lastLogin: '2026-12-17 14:18', password: '123456' },
+      { id: 'heimao', name: '黑猫不睡', role: '内容编辑', level: 2, status: '正常', email: 'blackcat@example.com', since: '2024-07-11', lastLogin: '2026-12-16 22:40', password: '123456' },
+      { id: 'jingling', name: '精灵医生', role: '社区管理员', level: 3, status: '正常', email: 'elfdoctor@example.com', since: '2024-09-08', lastLogin: '2026-12-16 18:02', password: '123456' },
+      { id: 'qiao', name: '桥下', role: '季刊编辑', level: 4, status: '正常', email: 'qiao@example.com', since: '2024-11-03', lastLogin: '2026-12-14 20:16', password: '123456' },
+      { id: 'moss', name: '苔藓工坊', role: '数据观察员', level: 5, status: '正常', email: 'moss@example.com', since: '2025-02-12', lastLogin: '2026-12-13 11:08', password: '123456' },
+      { id: 'airen', name: '矮人铁匠', role: '实习审核', level: 6, status: '限流', email: 'dwarf@example.com', since: '2025-01-19', lastLogin: '2026-12-15 09:12', password: '123456' },
+      { id: 'system', name: '系统', role: '审核模块', level: 0, status: '运行中', special: true, email: 'system@supernature.internal', since: '2024-01-01', lastLogin: '—' }
+    ],
+    loginRecords: [
+      { adminId: 'u10086', name: '用户10086', time: '2026-12-17 15:42', ip: '183.192.26.18', device: 'Chrome · Windows', result: '成功' },
+      { adminId: 'palala', name: '帕拉拉', time: '2026-12-17 14:18', ip: '116.228.44.7', device: 'Chrome · macOS', result: '成功' },
+      { adminId: 'heimao', name: '黑猫不睡', time: '2026-12-16 22:40', ip: '101.80.132.9', device: 'Safari · iPadOS', result: '成功' },
+      { adminId: 'jingling', name: '精灵医生', time: '2026-12-16 18:02', ip: '180.168.72.31', device: 'Chrome · Android', result: '成功' },
+      { adminId: 'airen', name: '矮人铁匠', time: '2026-12-15 09:12', ip: '58.247.18.66', device: 'Edge · Windows', result: '成功' }
+    ],
+    systemInfo: {
+      uptime: '17 天 06 小时',
+      version: 'v3.4.1',
+      status: '运行正常',
+      lastUpdate: '2026-12-15 22:10',
+      nextJob: '下一次自动评分判定：2026-12-18 09:00',
+      modules: '审核队列 / 审计日志 / 评分判定 / 消息触达 / 季刊收稿'
+    },
+    systemUpdates: [
+      { time: '2026-12-15 22:10', text: '评分判定阈值支持后台修改（精品 / 预警 / 锁定）' },
+      { time: '2026-12-12 18:30', text: '新增发稿预警通知与 72 小时修改窗口' },
+      { time: '2026-12-08 12:00', text: '评分公式更新至 v3（K=12.5，C=15）' },
+      { time: '2026-12-01 09:00', text: '季刊收稿与常规审核解耦上线' }
+    ],
     metrics: {
       pending: 18, today: 42, reports: 7, active: 1268,
       pendingDelta: '+4', todayDelta: '+12%', reportsDelta: '-2', activeDelta: '+8.6%'
@@ -499,15 +547,15 @@
       { id: 'm4', type: '公告', title: '关于频道新增“失败设定”标签的投票', status: '草稿', date: '2026-12-11 15:20', reach: '—', author: '用户10086', body: ['是否在频道新增“失败设定”标签？投票期为 7 天。'] }
     ],
     roles: [
-      { name: '超级管理员', desc: '拥有全部权限，可管理管理员账号与系统参数。', members: 2, color: 'accent' },
-      { name: '内容编辑', desc: '负责文章审核、季刊评审、内容降权与恢复。', members: 5, color: 'pine' },
-      { name: '社区管理员', desc: '处理举报、申诉、评论与频道内容。', members: 4, color: 'indigo' },
-      { name: '季刊编辑', desc: '管理季刊期目、征稿与收录，不处理常规审核。', members: 3, color: 'gold' },
-      { name: '数据观察员', desc: '只读访问统计、审计日志与评分记录。', members: 2, color: 'violet' },
-      { name: '实习审核', desc: '仅可查看队列并提交初审意见，不能终审。', members: 6, color: 'ink' }
+      { name: '超级管理员', desc: '拥有全部权限，可管理管理员账号与系统参数。', members: 1, color: 'accent' },
+      { name: '内容编辑', desc: '负责文章审核、季刊评审、内容降权与恢复。', members: 2, color: 'pine' },
+      { name: '社区管理员', desc: '处理举报、申诉、评论与频道内容。', members: 1, color: 'indigo' },
+      { name: '季刊编辑', desc: '管理季刊期目、征稿与收录，不处理常规审核。', members: 1, color: 'gold' },
+      { name: '数据观察员', desc: '只读访问统计、审计日志与评分记录。', members: 1, color: 'violet' },
+      { name: '实习审核', desc: '仅可查看队列并提交初审意见，不能终审。', members: 1, color: 'ink' }
     ]
   };
 
   window.SN = window.SN || {};
-  window.SN.data = { zones, users, identities, articles, journals, currentCall, posts, notifications, admin, people, conversations };
+  window.SN.data = { zones, users, identities, articles, journals, currentCall, posts, channelReplies, notifications, admin, people, conversations };
 })();

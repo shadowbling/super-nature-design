@@ -24,7 +24,7 @@
               ${SN.avatar(p.author.name, p.author.color)}
               <div class="post-card__body">
                 <div class="post-card__head"><a href="profile.html" style="color:var(--ink-2)">${SN.esc(p.author.name)}</a><span>·</span><span>${p.date}</span>${i === 0 ? '<span class="badge badge--gold">讨论热帖</span>' : ''}</div>
-                <h3><a href="channel-post.html?id=${p.id}">${SN.esc(p.title)}</a></h3>
+                <h3><a href="channel-post.html?id=${p.id}" target="_blank" rel="noopener">${SN.esc(p.title)}</a></h3>
                 <p>${SN.esc(p.excerpt)}</p>
                 <div class="post-card__foot"><span>${SN.icon('eye')} ${p.views}</span><span>${SN.icon('comment')} ${p.comments}</span><span>${SN.icon('heart')} ${p.likes}</span>${p.linked ? `<span>关联 ${SN.esc(SN.article(p.linked).no)}</span>` : ''}</div>
               </div>

@@ -3,6 +3,7 @@
   const d = SN.data;
 
   window.SN_PAGE = function () {
+    if (!SN.auth.isLoggedIn()) { document.getElementById('main').innerHTML = SN.auth.gate('登录后查看浏览历史', '该页面包含账号相关内容，登录后即可查看和操作。'); return; }
     const groups = [
       { label: '今天 · 2026.12.13', items: [d.articles[0], d.articles[6], d.articles[8]] },
       { label: '昨天 · 2026.12.12', items: [d.articles[3], d.articles[4], d.articles[12]] },

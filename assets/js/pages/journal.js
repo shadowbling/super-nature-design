@@ -24,7 +24,7 @@
           <div class="panel panel--flush">
             <div class="panel-head" style="padding:18px 22px;margin:0"><h3>本期目录</h3><span class="small muted">CONTENTS</span></div>
             ${arts.map((a, i) => `
-              <a class="issue-toc-item" href="${SN.articleHref(a)}">
+              <a class="issue-toc-item" href="${SN.articleHref(a)}" target="_blank" rel="noopener">
                 <span class="page-no">${String((i + 1) * 18).padStart(3, '0')}</span>
                 <div class="toc-main"><div class="toc-kicker">${SN.zoneTag(a.zone)}<span>${SN.esc(a.author.name)}</span><span>·</span><span>${a.author.kind === 'virtual' ? '虚拟身份' : '本尊'}</span></div><h3>${SN.esc(a.title)}</h3><p>${SN.esc(a.abstract)}</p></div>
                 <span class="toc-score">${SN.score(a.up, a.down).toFixed(1)}</span>

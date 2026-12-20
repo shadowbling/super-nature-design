@@ -6,6 +6,36 @@
   const d = SN.data;
   const admin = d.admin;
 
+  // 原型层的“后台数据库”：管理员账号与登录记录的本地持久化
+  function loadAdminStore() {
+    try {
+      const savedAdmins = JSON.parse(localStorage.getItem('sn_admin_admins') || 'null');
+      if (Array.isArray(savedAdmins) && savedAdmins.length) admin.admins = savedAdmins;
+      const savedLogins = JSON.parse(localStorage.getItem('sn_admin_logins') || 'null');
+      if (Array.isArray(savedLogins) && savedLogins.length) {
+        const base = admin.loginRecords || [];
+        const seen = new Set(savedLogins.map((x) => x.adminId + x.time));
+        admin.loginRecords = savedLogins.concat(base.filter((x) => !seen.has(x.adminId + x.time)));
+      }
+    } catch (e) { /* 原型环境忽略持久化错误 */ }
+  }
+  function saveAdminStore() {
+    try { localStorage.setItem('sn_admin_admins', JSON.stringify(admin.admins)); } catch (e) { /* ignore */ }
+  }
+  function saveLoginRecords() {
+    try { localStorage.setItem('sn_admin_logins', JSON.stringify(admin.loginRecords)); } catch (e) { /* ignore */ }
+  }
+  function readAdminSession() {
+    try { return JSON.parse(sessionStorage.getItem('sn_admin_auth') || 'null'); } catch (e) { return null; }
+  }
+  function writeAdminSession(adminUser) {
+    try { sessionStorage.setItem('sn_admin_auth', JSON.stringify(adminUser)); } catch (e) { /* ignore */ }
+  }
+  function clearAdminSession() {
+    try { sessionStorage.removeItem('sn_admin_auth'); } catch (e) { /* ignore */ }
+  }
+  loadAdminStore();
+
   const pages = {
     dashboard: { title: '仪表盘', kicker: 'OVERVIEW', desc: '今日站点概况与待处理事项。' },
     review: { title: '审核队列', kicker: 'REVIEW QUEUE', desc: '文章初审、终审与分区调整。' },
@@ -16,7 +46,8 @@
     scoring: { title: '评分与规则', kicker: 'SCORING', desc: '评分参数、阈值与版本记录。' },
     messages: { title: '消息公告', kicker: 'MESSAGES', desc: '站内信、公告与审核通知。' },
     audit: { title: '审计日志', kicker: 'AUDIT', desc: '所有管理操作的不可变记录。' },
-    roles: { title: '管理员与权限', kicker: 'PERMISSIONS', desc: '角色、权限矩阵与成员。' }
+    roles: { title: '管理员与权限', kicker: 'PERMISSIONS', desc: '角色、权限矩阵与成员。' },
+    detail: { title: '管理员详情', kicker: 'ADMIN DETAIL', desc: '查看目标管理员的审计日志与登录记录。' }
   };
 
   const navGroups = [
@@ -30,9 +61,9 @@
     <aside class="admin-side" id="admin-side">
       <a class="admin-brand" href="../index.html"><span class="seal">SN</span><div><strong>SUPER NATURE</strong><span>ADMIN CONSOLE</span></div></a>
       <nav class="admin-nav" aria-label="后台导航">
-        ${navGroups.map((g) => `<div class="nav-group"><div class="nav-group__label">${g.label}</div>${g.items.map(([k, label, icon, n]) => `<a class="side-link${k === current ? ' is-active' : ''}" href="${k}.html">${SN.icon(icon)}<span>${label}</span>${n ? `<span class="n">${n}</span>` : ''}</a>`).join('')}</div>`).join('')}
+        ${navGroups.map((g) => `<div class="nav-group"><div class="nav-group__label">${g.label}</div>${g.items.map(([k, label, icon, n]) => `<a class="side-link${k === current ? ' is-active' : ''}" href="${k === 'dashboard' ? 'index.html' : k + '.html'}">${SN.icon(icon)}<span>${label}</span>${n ? `<span class="n">${n}</span>` : ''}</a>`).join('')}</div>`).join('')}
       </nav>
-      <div class="admin-side__foot">${SN.avatar('用户10086', 'c1', 'sm')}<div class="who"><strong>用户10086</strong><span>SUPER ADMIN</span></div><a href="../index.html">前台</a></div>
+      <div class="admin-side__foot">${SN.avatar(SN.adminUser ? SN.adminUser.name : '用户10086', 'c1', 'sm')}<div class="who"><strong>${SN.esc(SN.adminUser ? SN.adminUser.name : '用户10086')}</strong><span>${SN.esc(String(SN.adminUser ? SN.adminUser.role : 'SUPER ADMIN').toUpperCase())}</span></div><a href="../index.html">前台</a><button class="admin-logout" type="button" data-admin-logout>退出</button></div>
     </aside>`;
 
   const topbar = () => `
@@ -43,7 +74,7 @@
       <div class="admin-top__actions">
         <a class="icon-btn" href="../index.html" title="返回前台">${SN.icon('external')}</a>
         <a class="icon-btn" href="messages.html" title="消息">${SN.icon('bell')}<span class="badge-dot"></span></a>
-        ${SN.avatar('用户10086', 'c1', 'sm')}
+        ${SN.avatar(SN.adminUser ? SN.adminUser.name : '用户10086', 'c1', 'sm')}
       </div>
     </header>`;
 
@@ -107,7 +138,7 @@
             <dl class="data-list"><div class="data-row"><dt>自动检查</dt><dd><span class="status status--ok">查重 3%</span></dd></div><div class="data-row"><dt>格式</dt><dd>标题 / 摘要 / 关键词完整</dd></div><div class="data-row"><dt>敏感内容</dt><dd><span class="status status--ok">未发现</span></dd></div></dl>
           </div>
           <div style="padding:0 24px 14px"><textarea class="textarea" placeholder="审核意见（可选，会通过站内信发送给作者）" style="min-height:64px;font-size:11px"></textarea></div>
-          <div class="review-doc__foot"><button class="btn btn--ghost btn--sm" data-review-action="reject">拒绝</button><button class="btn btn--ghost btn--sm" data-review-action="return">退回修改</button><button class="btn btn--ghost btn--sm" data-review-action="down">降区至 B</button><span class="grow"></span><button class="btn btn--sm" data-review-action="pass">通过并发布</button></div>
+          <div class="review-doc__foot"><button class="btn btn--ghost btn--sm" data-review-action="reject">拒绝</button><button class="btn btn--ghost btn--sm" data-review-action="return">退回修改</button>${q.zone === 'A' ? '<button class="btn btn--ghost btn--sm" data-review-action="down">降区至 B</button>' : ''}<span class="grow"></span><button class="btn btn--sm" data-review-action="pass">通过并发布</button></div>
         </section>
       </div>`;
   }
@@ -145,18 +176,21 @@
 
   function renderCommunity() {
     const reports = admin.reports;
+    const appeals = admin.appeals;
+    const tab = communityTab;
     return `${pageHead(`<button class="btn btn--ghost btn--sm" data-export>${SN.icon('download')}导出工单</button>`)}
       <div class="kpi-grid" style="grid-template-columns:repeat(4,1fr);margin-bottom:12px">
-        ${kpi('待处理举报', '7', '<b class="danger">2</b> 高优先级', 'flag')}
-        ${kpi('待复核申诉', '4', '<b>+1</b> 今日新增', 'audit')}
+        ${kpi('待处理举报', String(reports.filter((r) => r.status !== '已处理').length), '<b class="danger">2</b> 高优先级', 'flag')}
+        ${kpi('待复核申诉', String(appeals.filter((a) => a.status !== '已通过' && a.status !== '已驳回').length), '<b>+1</b> 今日新增', 'audit')}
         ${kpi('本周处理', '38', '<b>92%</b> 24h 内', 'check')}
         ${kpi('平均处理时长', '6.2h', '<b>-1.4h</b> 较上周', 'clock')}
       </div>
       <section class="a-card">
-        <div class="a-tabs"><button class="a-tab is-active">举报工单 <span class="n">7</span></button><button class="a-tab">申诉复核 <span class="n">4</span></button><button class="a-tab">已处理 <span class="n">128</span></button></div>
-        <div class="a-toolbar"><label class="a-search">${SN.icon('search')}<input placeholder="搜索工单号、目标或举报人…"></label><select class="a-select"><option>全部类型</option><option>违规内容</option><option>分区不符</option><option>转载未声明</option><option>评分异常</option></select><select class="a-select"><option>全部优先级</option><option>高</option><option>中</option><option>低</option></select><span class="grow"></span><span class="tiny muted">按优先级与时间</span></div>
-        <div class="a-table table-wrap"><table class="table"><thead><tr><th>工单号</th><th>目标</th><th>类型</th><th>举报人</th><th>理由</th><th>优先级</th><th>状态</th><th>时间</th><th class="actions">操作</th></tr></thead><tbody>${reports.map((r) => `<tr><td class="mono" style="font-size:9px">${r.id}</td><td><span class="strong">${SN.esc(r.target)}</span></td><td>${SN.esc(r.type)}</td><td>${SN.esc(r.reporter)}</td><td style="max-width:280px"><span class="sub" style="margin:0;color:var(--ink-3);font-size:9.5px;white-space:normal;line-height:1.5">${SN.esc(r.reason)}</span></td><td>${r.priority === '高' ? '<span class="badge">高</span>' : r.priority === '中' ? '<span class="badge badge--gold">中</span>' : '<span class="badge badge--ink">低</span>'}</td><td>${r.status === '待处理' ? '<span class="status status--warn">待处理</span>' : r.status === '处理中' ? '<span class="status">处理中</span>' : '<span class="status status--ok">已处理</span>'}</td><td class="mono" style="font-size:9px;color:var(--ink-4)">${r.time}</td><td class="actions"><button class="btn btn--quiet btn--sm" data-report="${r.id}">处理</button></td></tr>`).join('')}</tbody></table></div>
-        <div class="a-pagination"><span>共 7 条待处理</span><div class="pages"><button class="page-btn" disabled>‹</button><button class="page-btn is-current">1</button><button class="page-btn">›</button></div></div>
+        <div class="a-tabs"><button class="a-tab ${tab === 'reports' ? 'is-active' : ''}" data-community-tab="reports">举报工单 <span class="n">${reports.length}</span></button><button class="a-tab ${tab === 'appeals' ? 'is-active' : ''}" data-community-tab="appeals">申诉复核 <span class="n">${appeals.length}</span></button><button class="a-tab">已处理 <span class="n">128</span></button></div>
+        ${tab === 'reports' ? `<div class="a-toolbar"><label class="a-search">${SN.icon('search')}<input placeholder="搜索工单号、目标或举报人…"></label><select class="a-select"><option>全部类型</option><option>违规内容</option><option>分区不符</option><option>转载未声明</option><option>评分异常</option></select><select class="a-select"><option>全部优先级</option><option>高</option><option>中</option><option>低</option></select><span class="grow"></span><span class="tiny muted">按优先级与时间</span></div>
+        <div class="a-table table-wrap"><table class="table"><thead><tr><th>工单号</th><th>目标</th><th>类型</th><th>举报人</th><th>理由</th><th>优先级</th><th>状态</th><th>时间</th><th class="actions">操作</th></tr></thead><tbody>${reports.map((r) => `<tr><td class="mono" style="font-size:9px">${r.id}</td><td><span class="strong">${SN.esc(r.target)}</span></td><td>${SN.esc(r.type)}</td><td>${SN.esc(r.reporter)}</td><td style="max-width:280px"><span class="sub" style="margin:0;color:var(--ink-3);font-size:9.5px;white-space:normal;line-height:1.5">${SN.esc(r.reason)}</span></td><td>${r.priority === '高' ? '<span class="badge">高</span>' : r.priority === '中' ? '<span class="badge badge--gold">中</span>' : '<span class="badge badge--ink">低</span>'}</td><td>${r.status === '待处理' ? '<span class="status status--warn">待处理</span>' : r.status === '处理中' ? '<span class="status">处理中</span>' : '<span class="status status--ok">已处理</span>'}${r.action ? `<span class="tiny muted" style="display:block">${SN.esc(r.action)}</span>` : ''}</td><td class="mono" style="font-size:9px;color:var(--ink-4)">${r.time}</td><td class="actions"><button class="btn btn--quiet btn--sm" data-report="${r.id}">处理</button></td></tr>`).join('')}</tbody></table></div>` : `<div class="a-toolbar"><label class="a-search">${SN.icon('search')}<input placeholder="搜索申诉号、用户或目标…"></label><span class="grow"></span><span class="tiny muted">按提交时间</span></div>
+        <div class="a-table table-wrap"><table class="table"><thead><tr><th>申诉号</th><th>用户</th><th>目标</th><th>理由</th><th>状态</th><th>时间</th><th class="actions">操作</th></tr></thead><tbody>${appeals.map((a) => `<tr><td class="mono" style="font-size:9px">${a.id}</td><td>${SN.esc(a.user)}</td><td><span class="strong">${SN.esc(a.target)}</span></td><td style="max-width:320px"><span class="sub" style="margin:0;color:var(--ink-3);font-size:9.5px;white-space:normal;line-height:1.55">${SN.esc(a.reason)}</span></td><td>${a.status === '待复核' ? '<span class="status status--warn">待复核</span>' : a.status === '已通过' ? '<span class="status status--ok">已通过</span>' : a.status === '已驳回' ? '<span class="status status--danger">已驳回</span>' : '<span class="status">处理中</span>'}${a.action ? `<span class="tiny muted" style="display:block">${SN.esc(a.action)}</span>` : ''}</td><td class="mono" style="font-size:9px;color:var(--ink-4)">${a.time}</td><td class="actions"><button class="btn btn--quiet btn--sm" data-appeal="${a.id}">处理</button></td></tr>`).join('')}</tbody></table></div>`}
+        <div class="a-pagination"><span>共 ${tab === 'reports' ? reports.length : appeals.length} 条</span><div class="pages"><button class="page-btn" disabled>‹</button><button class="page-btn is-current">1</button><button class="page-btn">›</button></div></div>
       </section>`;
   }
 
@@ -171,31 +205,35 @@
   }
 
   function renderScoring() {
+    const cfg = scoringCfg();
     return `${pageHead(`<button class="btn btn--ghost btn--sm" data-reset-formula>恢复默认</button><button class="btn btn--sm" data-save-formula>${SN.icon('check')}保存并发布</button>`)}
       <div class="score-layout">
         <div>
-          ${card('评分公式', '当前生效版本 v3 · 2026-12-08', `<div class="formula-box"><div>Score = <span class="glow">K</span> × (U − D) / (U + D + <span class="glow">C</span>)</div><div class="defs">U：有效赞数　D：有效踩数<br>前台显示 1 位小数；阈值判定使用未四舍五入的原始值。<br>系统每 24 小时自动判定一次。</div></div><div style="margin-top:16px"><div class="param-row"><div class="pl">K · 刻度系数<span>控制分数的上限与离散程度</span></div><input class="input" id="param-k" value="12.5"></div><div class="param-row"><div class="pl">C · 平滑常数<span>避免新稿被少量票数放大</span></div><input class="input" id="param-c" value="15"></div><div class="param-row"><div class="pl">最小有效票数<span>低于此票数不触发状态判定</span></div><input class="input" value="5"></div></div>`, `<span class="status status--ok">已生效</span>`)}
-          ${card('判定阈值', '修改后立即影响下一次自动判定', `<div class="threshold-row"><span>精品 · 显示“精品”标识</span><span class="v">S &gt; 8 且票数 ≥ 5</span></div><div class="threshold-row"><span>正常 · 正常展示</span><span class="v">−5 &lt; S &lt; 8</span></div><div class="threshold-row"><span>预警 · 通知作者，保持可见</span><span class="v">S &lt; −5 且票数 ≥ 5</span></div><div class="threshold-row"><span>锁定 · 普通用户不可见</span><span class="v">S &lt; −8 且票数 ≥ 5</span></div><div class="notice" style="margin-top:12px">阈值调整属于敏感操作，发布后会写入审计日志，并通知所有编辑。</div>`)}
+          ${card('评分公式', '当前生效版本 v3 · 2026-12-08', `<div class="formula-box"><div>Score = <span class="glow">K</span> × (U − D) / (U + D + <span class="glow">C</span>)</div><div class="defs">U：有效赞数　D：有效踩数<br>前台显示 1 位小数；阈值判定使用未四舍五入的原始值。<br>系统每 24 小时自动判定一次。</div></div><div style="margin-top:16px"><div class="param-row"><div class="pl">K · 刻度系数<span>控制分数的上限与离散程度</span></div><input class="input" id="param-k" value="${cfg.k}"></div><div class="param-row"><div class="pl">C · 平滑常数<span>避免新稿被少量票数放大</span></div><input class="input" id="param-c" value="${cfg.c}"></div></div>`, `<span class="status status--ok">已生效</span>`)}
+          ${card('判定阈值', '可直接修改阈值；修改后立即影响下一次自动判定', `<div class="threshold-row"><span>精品 · 显示“精品”标识</span><span class="v">S &gt; <input class="score-input" id="threshold-gold" value="${cfg.gold}"> 且票数 ≥ <input class="score-input" id="threshold-min" value="${cfg.min}"></span></div><div class="threshold-row"><span>正常 · 正常展示</span><span class="v">预警阈值 &lt; S &lt; 精品阈值</span></div><div class="threshold-row"><span>预警 · 通知作者，保持可见</span><span class="v">S &lt; <input class="score-input" id="threshold-warn" value="${cfg.warn}"> 且票数 ≥ 最小有效票数</span></div><div class="threshold-row"><span>锁定 · 普通用户不可见</span><span class="v">S &lt; <input class="score-input" id="threshold-lock" value="${cfg.lock}"> 且票数 ≥ 最小有效票数</span></div><div class="notice" style="margin-top:12px">例如把精品阈值从 8 改为 10：只有 S &gt; 10 且票数达到最小票数的文章才会显示“精品”。阈值调整属于敏感操作，发布后会写入审计日志。</div>`)}
         </div>
         <div>
-          ${card('试算', '输入赞踩数即时预览', `<div class="form-grid"><div class="field"><label>有效赞 U</label><input class="input" id="preview-u" value="168"></div><div class="field"><label>有效踩 D</label><input class="input" id="preview-d" value="6"></div></div><div style="margin-top:14px;padding:14px;border:1px solid var(--admin-rule);background:#fbfbf8;text-align:center"><div class="tiny muted">当前得分</div><div id="preview-score" style="font-family:var(--serif);font-size:38px;line-height:1.2">10.7</div><div id="preview-status" class="badge badge--gold">精品</div></div>`, '')}
+          ${card('试算', '输入赞踩数即时预览（使用当前阈值）', `<div class="form-grid"><div class="field"><label>有效赞 U</label><input class="input" id="preview-u" value="168"></div><div class="field"><label>有效踩 D</label><input class="input" id="preview-d" value="6"></div></div><div style="margin-top:14px;padding:14px;border:1px solid var(--admin-rule);background:#fbfbf8;text-align:center"><div class="tiny muted">当前得分</div><div id="preview-score" style="font-family:var(--serif);font-size:38px;line-height:1.2">10.7</div><div id="preview-status" class="badge badge--gold">精品</div></div>`, '')}
           ${card('版本记录', '所有参数修改都会留档', `<div class="version-item"><span class="v">v3</span><div><p>K 调整为 12.5，C 调整为 15</p><span>2026-12-08 12:00 · 用户10086</span></div></div><div class="version-item"><span class="v">v2</span><div><p>新增预警与锁定阈值，最小票数改为 5</p><span>2026-10-21 09:15 · 帕拉拉</span></div></div><div class="version-item"><span class="v">v1</span><div><p>评分公式首次上线</p><span>2026-06-01 10:00 · 用户10086</span></div></div>`)}
         </div>
       </div>`;
   }
 
   function renderMessages() {
-    const m = admin.messages[selectedMessage] || admin.messages[0];
+    const types = ['全部', '公告', '站内信', '审核通知'];
+    const list = admin.messages.filter((m) => messageFilter === '全部' || m.type === messageFilter);
+    const m = admin.messages.find((x) => x.id === selectedMessage) || list[0] || admin.messages[0];
+    if (m) selectedMessage = m.id;
     return `${pageHead(`<button class="btn btn--sm" data-compose>${SN.icon('plus')}新建消息</button>`)}
       <div class="msg-layout">
         <section class="a-card">
-          <div class="a-tabs"><button class="a-tab is-active">全部 <span class="n">${admin.messages.length}</span></button><button class="a-tab">公告</button><button class="a-tab">站内信</button><button class="a-tab">审核通知</button></div>
-          <div class="msg-list">${admin.messages.map((it, i) => `<button class="msg-item${i === selectedMessage ? ' is-active' : ''}" data-message="${i}"><div class="top"><span class="type">${SN.esc(it.type)}</span><span class="time">${it.date.slice(5)}</span></div><h3>${SN.esc(it.title)}</h3><p>${SN.esc(it.body[0])}</p><div class="row" style="margin-top:5px"><span class="badge badge--ink">${SN.esc(it.status)}</span><span class="tiny muted">${SN.esc(it.reach)}</span></div></button>`).join('')}</div>
+          <div class="a-tabs">${types.map((t) => `<button class="a-tab ${messageFilter === t ? 'is-active' : ''}" data-message-filter="${t}">${t} <span class="n">${t === '全部' ? admin.messages.length : admin.messages.filter((x) => x.type === t).length}</span></button>`).join('')}</div>
+          <div class="msg-list">${list.length ? list.map((it) => `<button class="msg-item${it.id === selectedMessage ? ' is-active' : ''}" data-message="${it.id}"><div class="top"><span class="type">${SN.esc(it.type)}</span><span class="time">${it.date.slice(5)}</span></div><h3>${SN.esc(it.title)}</h3><p>${SN.esc(it.body[0])}</p><div class="row" style="margin-top:5px"><span class="badge ${it.status === '已撤回' ? 'badge--ink' : it.status === '草稿' ? 'badge--ink' : 'badge--pine'}">${SN.esc(it.status)}</span><span class="tiny muted">${SN.esc(it.reach)}</span></div></button>`).join('') : SN.empty('这个分类还没有消息', '切换分类，或新建一条消息。')}</div>
         </section>
         <section class="a-card">
-          <div class="a-card__head"><div><h2>${SN.esc(m.title)}</h2><p>${SN.esc(m.type)} · ${m.date} · ${SN.esc(m.author)}</p></div><div class="actions"><button class="btn btn--ghost btn--sm" data-msg-edit>编辑</button><button class="btn btn--sm" data-msg-send>重新发送</button></div></div>
+          ${m ? `<div class="a-card__head"><div><h2>${SN.esc(m.title)}</h2><p>${SN.esc(m.type)} · ${m.date} · ${SN.esc(m.author)}</p></div><div class="actions"><button class="btn btn--ghost btn--sm" type="button" data-msg-edit="${m.id}">编辑</button>${m.status === '已发布' || m.status === '已发送' ? `<button class="btn btn--ghost btn--sm" type="button" data-msg-withdraw="${m.id}" style="color:var(--danger)">撤回</button>` : ''}${m.status === '已撤回' || m.status === '草稿' ? `<button class="btn btn--sm" type="button" data-msg-send="${m.id}">${m.status === '草稿' ? '发布' : '重新发送'}</button>` : ''}</div></div>
           <div class="msg-meta"><span>状态：${SN.esc(m.status)}</span><span>触达：${SN.esc(m.reach)}</span><span>作者：${SN.esc(m.author)}</span></div>
-          <div class="msg-detail__body">${m.body.map((p) => `<p>${SN.esc(p)}</p>`).join('')}<div class="notice" style="margin-top:16px">此消息为设计样例，不会真实发送。</div></div>
+          <div class="msg-detail__body">${m.body.map((p) => `<p>${SN.esc(p)}</p>`).join('')}<div class="notice" style="margin-top:16px">${m.status === '已撤回' ? '这条消息已撤回，前台消息中心不再展示。' : '此消息为设计样例，不会真实发送。'}</div></div>` : SN.empty('还没有消息', '点击右上角新建消息。')}
         </section>
       </div>`;
   }
@@ -211,6 +249,9 @@
   }
 
   function renderRoles() {
+    const isSuper = SN.adminUser && SN.adminUser.role === '超级管理员';
+    const q = adminSearch.trim().toLowerCase();
+    const list = admin.admins.filter((a) => !q || a.name.toLowerCase().includes(q) || a.id.toLowerCase().includes(q));
     const perms = [
       ['审核文章', true, true, false, false, false, false],
       ['终审 / 发布', true, true, false, false, false, false],
@@ -223,19 +264,47 @@
       ['发送公告', true, true, false, false, false, false],
       ['查看审计日志', true, false, true, false, true, false]
     ];
-    return `${pageHead(`<button class="btn btn--sm" data-add-role>${SN.icon('plus')}新建角色</button>`)}
-      <div class="role-grid">${admin.roles.map((r) => `<div class="a-card role-card"><div class="row-between"><h3>${SN.esc(r.name)}</h3><span class="badge badge--${r.color === 'accent' ? 'gold' : r.color === 'pine' ? 'pine' : 'ink'}">${r.members} 人</span></div><p class="role-desc">${SN.esc(r.desc)}</p><div class="role-meta"><span>${r.members} 位成员</span><a class="text-link" href="#" data-role-edit>编辑权限 ${SN.icon('arrow')}</a></div></div>`).join('')}</div>
+    return `${pageHead(isSuper ? `<button class="btn btn--sm" type="button" data-adjust-admin>${SN.icon('edit')}人员调整</button>` : '<span class="small muted">仅超级管理员可调整管理员</span>')}
+      <section class="a-card" style="margin-bottom:12px">
+        <div class="a-card__head"><div><h2>管理员列表</h2><p>包含“系统”审核模块 · 可按名称与 ID 检索 · 点击详情查看审计日志与登录记录</p></div><div class="actions"><label class="a-search">${SN.icon('search')}<input id="admin-search" value="${SN.esc(adminSearch)}" placeholder="搜索管理员名称或 ID…"></label></div></div>
+        <div class="a-table table-wrap"><table class="table"><thead><tr><th>管理员</th><th>ID</th><th>等级 / 角色</th><th>状态</th><th>最近登录</th><th class="actions">操作</th></tr></thead><tbody>${list.length ? list.map((a) => `<tr data-admin-row><td><div class="row" style="gap:8px">${a.special ? '<span class="avatar c1">系</span>' : SN.avatar(a.name, 'c1', 'sm')}<span class="strong">${SN.esc(a.name)}</span>${a.special ? '<span class="badge badge--ink">系统模块</span>' : ''}</div></td><td class="mono" style="font-size:9px">${SN.esc(a.id)}</td><td>${a.special ? '自动审核 / 评分判定' : `Lv.${a.level} · ${SN.esc(a.role)}`}</td><td>${a.status === '正常' || a.status === '运行中' ? `<span class="status status--ok">${SN.esc(a.status)}</span>` : `<span class="status status--warn">${SN.esc(a.status)}</span>`}</td><td class="mono" style="font-size:9px;color:var(--ink-4)">${SN.esc(a.lastLogin || '—')}</td><td class="actions"><a class="btn btn--quiet btn--sm" href="detail.html?id=${encodeURIComponent(a.id)}">详情</a>${!a.special && isSuper ? `<button class="btn btn--quiet btn--sm" type="button" data-adjust-id="${SN.esc(a.id)}">调整</button>` : ''}</td></tr>`).join('') : `<tr><td colspan="6"><span class="tiny muted">没有匹配的管理员。</span></td></tr>`}</tbody></table></div>
+      </section>
+      <div class="role-grid">${admin.roles.map((r) => `<div class="a-card role-card"><div class="row-between"><h3>${SN.esc(r.name)}</h3><span class="badge badge--${r.color === 'accent' ? 'gold' : r.color === 'pine' ? 'pine' : 'ink'}">${r.members} 人</span></div><p class="role-desc">${SN.esc(r.desc)}</p><div class="role-meta"><span>${r.members} 位成员</span><span>权限见下方矩阵</span></div></div>`).join('')}</div>
       <div style="height:12px"></div>
       ${card('权限矩阵', '勾选表示该角色默认拥有此权限', `<div class="table-wrap"><table class="table"><thead><tr><th>权限</th>${admin.roles.slice(0, 5).map((r) => `<th style="text-align:center">${SN.esc(r.name)}</th>`).join('')}</tr></thead><tbody>${perms.map((p) => `<tr><td class="strong">${p[0]}</td>${p.slice(1, 6).map((v) => `<td style="text-align:center">${v ? '<span class="status status--ok">启用</span>' : '<span class="tiny dim">—</span>'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`, '', true)}`;
   }
 
+  function renderAdminDetail() {
+    const id = new URLSearchParams(location.search).get('id') || 'u10086';
+    const a = admin.admins.find((x) => x.id === id);
+    if (!a) {
+      return `${pageHead(`<a class="btn btn--ghost btn--sm" href="roles.html">返回管理员列表</a>`)}<div class="a-card"><div class="a-card__body">${SN.empty('没有找到这个管理员', '请返回管理员列表重新选择。')}</div></div>`;
+    }
+    const isSystem = !!a.special;
+    const isSuper = SN.adminUser && SN.adminUser.role === '超级管理员';
+    const logs = admin.audit.filter((l) => l.actor === a.name || (isSystem && l.actor === '系统'));
+    const logins = admin.loginRecords.filter((l) => l.adminId === a.id);
+    return `${pageHead(`<a class="btn btn--ghost btn--sm" href="roles.html">${SN.icon('arrow')}返回管理员列表</a>${!isSystem && isSuper ? `<button class="btn btn--sm" type="button" data-adjust-id="${SN.esc(a.id)}">${SN.icon('edit')}调整等级</button>` : ''}`)}
+      <div class="dash-grid">
+        ${card(isSystem ? '系统模块' : '管理员信息', isSystem ? '不计入登录记录，展示运行时间、更新记录与现状' : '账号与权限概况', `<div class="row" style="gap:14px;align-items:flex-start">${isSystem ? '<span class="avatar c1" style="width:56px;height:56px;font-size:20px">系</span>' : SN.avatar(a.name, 'c1', 'lg')}<div><div class="p-name" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="font-family:var(--serif);font-size:24px;margin:0">${SN.esc(a.name)}</h2>${isSystem ? '<span class="badge badge--ink">系统审核模块</span>' : `<span class="badge badge--gold">Lv.${a.level} · ${SN.esc(a.role)}</span>`}</div><p class="small muted" style="margin-top:6px">ID：${SN.esc(a.id)} · ${isSystem ? '系统模块' : '管理员账号'} · 状态：${SN.esc(a.status)}</p><p class="small" style="margin-top:10px;line-height:1.8">${isSystem ? '负责自动审核、评分判定、日志归档与消息触达，不参与人工登录。' : '该管理员可通过 /admin/ 专用入口登录；登录与操作均记录在后台。'}</p></div></div><dl class="data-list" style="margin-top:14px">${isSystem ? '' : `<div class="data-row"><dt>邮箱</dt><dd>${SN.esc(a.email || '—')}</dd></div><div class="data-row"><dt>加入时间</dt><dd>${SN.esc(a.since || '—')}</dd></div><div class="data-row"><dt>最近登录</dt><dd>${SN.esc(a.lastLogin || '—')}</dd></div>`}</dl>`, `<span class="status status--ok">${SN.esc(a.status)}</span>`)}
+        ${isSystem ? card('当前运行现状', '系统模块', `<dl class="data-list"><div class="data-row"><dt>运行时间</dt><dd>${SN.esc(admin.systemInfo.uptime)}</dd></div><div class="data-row"><dt>系统版本</dt><dd>${SN.esc(admin.systemInfo.version)}</dd></div><div class="data-row"><dt>最近更新</dt><dd>${SN.esc(admin.systemInfo.lastUpdate)}</dd></div><div class="data-row"><dt>下次任务</dt><dd>${SN.esc(admin.systemInfo.nextJob)}</dd></div><div class="data-row"><dt>负责模块</dt><dd>${SN.esc(admin.systemInfo.modules)}</dd></div><div class="data-row"><dt>现状</dt><dd><span class="status status--ok">${SN.esc(admin.systemInfo.status)}</span></dd></div></dl>`, '') : card('登录记录', '所有后台登录都会留痕', `<div class="table-wrap"><table class="table"><thead><tr><th>时间</th><th>设备</th><th>IP</th><th>结果</th></tr></thead><tbody>${logins.length ? logins.map((l) => `<tr><td class="mono" style="font-size:9px;white-space:nowrap">${SN.esc(l.time)}</td><td>${SN.esc(l.device)}</td><td class="mono" style="font-size:9px">${SN.esc(l.ip)}</td><td><span class="status status--ok">${SN.esc(l.result)}</span></td></tr>`).join('') : '<tr><td colspan="4"><span class="tiny muted">暂无登录记录</span></td></tr>'}</tbody></table></div>`, '', true)}
+      </div>
+      <div style="height:12px"></div>
+      ${isSystem ? card('更新记录', '系统与规则更新', `<div class="activity">${admin.systemUpdates.map((u) => `<div class="activity__item"><span class="activity__dot ok"></span><div><p>${SN.esc(u.text)}</p><span>${SN.esc(u.time)}</span></div></div>`).join('')}</div>`, '', true) : ''}
+      <div style="height:12px"></div>
+      ${card('审计日志', '该管理员产生的管理操作', `<div class="a-table table-wrap"><table class="table"><thead><tr><th>时间</th><th>操作</th><th>目标</th><th>详情</th></tr></thead><tbody>${logs.length ? logs.map((l) => `<tr><td class="mono" style="font-size:9px;white-space:nowrap">${SN.esc(l.time)}</td><td><span class="strong">${SN.esc(l.action)}</span></td><td class="mono" style="font-size:9px">${SN.esc(l.target)}</td><td style="color:var(--ink-3);font-size:9.5px">${SN.esc(l.detail)}</td></tr>`).join('') : `<tr><td colspan="4"><span class="tiny muted">暂无审计日志</span></td></tr>`}</tbody></table></div>`, '', true)}`;
+  }
+
   let current = 'dashboard';
   let selectedQueue = 0;
-  let selectedMessage = 0;
+  let selectedMessage = null;
+  let messageFilter = '全部';
+  let communityTab = 'reports';
+  let adminSearch = '';
   const renderers = {
     dashboard: renderDashboard, review: renderReview, articles: renderArticles, users: renderUsers,
     community: renderCommunity, journals: renderJournals, scoring: renderScoring,
-    messages: renderMessages, audit: renderAudit, roles: renderRoles
+    messages: renderMessages, audit: renderAudit, roles: renderRoles, detail: renderAdminDetail
   };
 
   function renderPage() {
@@ -247,11 +316,6 @@
     SN.qsa('[data-queue]').forEach((b) => b.addEventListener('click', () => {
       selectedQueue = Number(b.dataset.queue);
       document.getElementById('admin-content').innerHTML = renderReview();
-      bindPage();
-    }));
-    SN.qsa('[data-message]').forEach((b) => b.addEventListener('click', () => {
-      selectedMessage = Number(b.dataset.message);
-      document.getElementById('admin-content').innerHTML = renderMessages();
       bindPage();
     }));
     SN.qsa('[data-review-action]').forEach((b) => b.addEventListener('click', () => {
@@ -267,42 +331,83 @@
       if (!u) return;
       SN.openModal(`<h2>${SN.esc(u.name)}</h2><p class="m-sub">@${SN.esc(u.handle)} · ${SN.esc(u.role)}</p><dl class="data-list"><div class="data-row"><dt>身份数</dt><dd>${u.identities}</dd></div><div class="data-row"><dt>作品数</dt><dd>${u.works}</dd></div><div class="data-row"><dt>状态</dt><dd>${u.status}</dd></div><div class="data-row"><dt>加入时间</dt><dd>${u.joined}</dd></div><div class="data-row"><dt>最近活跃</dt><dd>${u.last}</dd></div></dl><div class="row" style="justify-content:flex-end;margin-top:18px"><button class="btn btn--ghost" data-close>关闭</button><button class="btn" data-mute>限流该用户</button></div>`);
     }));
+
+    // 消息公告：分类、新建、编辑、撤回、重新发送
+    SN.qsa('[data-message]').forEach((b) => b.addEventListener('click', () => {
+      selectedMessage = b.dataset.message;
+      document.getElementById('admin-content').innerHTML = renderMessages();
+      bindPage();
+    }));
+    SN.qsa('[data-message-filter]').forEach((b) => b.addEventListener('click', () => {
+      messageFilter = b.dataset.messageFilter;
+      selectedMessage = null;
+      document.getElementById('admin-content').innerHTML = renderMessages();
+      bindPage();
+    }));
+    SN.qsa('[data-compose]').forEach((b) => b.addEventListener('click', () => openMessageEditor(null)));
+    SN.qsa('[data-msg-edit]').forEach((b) => b.addEventListener('click', () => {
+      const m = admin.messages.find((x) => x.id === b.dataset.msgEdit);
+      if (m) openMessageEditor(m);
+    }));
+    SN.qsa('[data-msg-withdraw]').forEach((b) => b.addEventListener('click', () => {
+      const m = admin.messages.find((x) => x.id === b.dataset.msgWithdraw);
+      if (m) openWithdrawModal(m);
+    }));
+    SN.qsa('[data-msg-send]').forEach((b) => b.addEventListener('click', () => {
+      const m = admin.messages.find((x) => x.id === b.dataset.msgSend);
+      if (!m) return;
+      m.status = m.type === '公告' ? '已发布' : '已发送';
+      renderMessagesPage();
+      SN.toast(m.type === '公告' ? '公告已发布' : '消息已发送');
+    }));
+
+    // 举报与申诉：分类生效 + 具体处置动作
+    SN.qsa('[data-community-tab]').forEach((b) => b.addEventListener('click', () => {
+      communityTab = b.dataset.communityTab;
+      document.getElementById('admin-content').innerHTML = renderCommunity();
+      bindPage();
+    }));
     SN.qsa('[data-report]').forEach((b) => b.addEventListener('click', () => {
       const r = admin.reports.find((x) => x.id === b.dataset.report);
-      if (!r) return;
-      SN.openModal(`<p class="eyebrow">REPORT ${r.id}</p><h2 style="margin-top:8px">${SN.esc(r.target)}</h2><p class="m-sub">${SN.esc(r.type)} · 举报人 ${SN.esc(r.reporter)} · ${r.time}</p><div class="notice">${SN.esc(r.reason)}</div><div class="field" style="margin-top:16px"><label>处理意见</label><textarea class="textarea" placeholder="记录处理理由，会同步给举报人与被举报人。" style="min-height:80px"></textarea></div><div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn btn--ghost" data-close>取消</button><button class="btn btn--accent" data-resolve>确认处理</button></div>`);
+      if (r) openCommunityModal(r, 'report');
     }));
+    SN.qsa('[data-appeal]').forEach((b) => b.addEventListener('click', () => {
+      const a = admin.appeals.find((x) => x.id === b.dataset.appeal);
+      if (a) openCommunityModal(a, 'appeal');
+    }));
+
+    // 管理员列表检索与人员调整
+    const adminSearchInput = document.getElementById('admin-search');
+    if (adminSearchInput) adminSearchInput.addEventListener('input', () => {
+      adminSearch = adminSearchInput.value;
+      const q = adminSearch.trim().toLowerCase();
+      SN.qsa('[data-admin-row]').forEach((tr) => {
+        tr.style.display = !q || tr.textContent.toLowerCase().includes(q) ? '' : 'none';
+      });
+    });
+    SN.qsa('[data-adjust-admin]').forEach((b) => b.addEventListener('click', () => openPersonnelAdjust(null)));
+    SN.qsa('[data-adjust-id]').forEach((b) => b.addEventListener('click', () => openPersonnelAdjust(b.dataset.adjustId)));
+    SN.qsa('[data-save-formula]').forEach((b) => b.addEventListener('click', saveScoringCfg));
+    SN.qsa('[data-reset-formula]').forEach((b) => b.addEventListener('click', () => {
+      try { localStorage.removeItem('sn_scoring_cfg'); } catch (e) { /* ignore */ }
+      renderPage();
+      SN.toast('已恢复默认阈值');
+    }));
+
     if (SN._adminDocClick) document.removeEventListener('click', SN._adminDocClick);
     SN._adminDocClick = (e) => {
-      if (e.target.closest('[data-resolve]')) { SN.closeModal(); SN.toast('工单已处理'); }
       if (e.target.closest('[data-mute]')) { SN.closeModal(); SN.toast('已限流该用户（演示）'); }
       if (e.target.closest('[data-refresh]')) SN.toast('队列已刷新');
       if (e.target.closest('[data-bulk]')) SN.toast('已选中 3 篇，批量通过（演示）');
       if (e.target.closest('[data-export]')) SN.toast('导出任务已创建（演示）');
-      if (e.target.closest('[data-compose]')) SN.openModal(`<h2>新建消息</h2><p class="m-sub">公告会展示在站内消息中心；审核通知只发给相关作者。</p><form class="auth-form"><div class="field"><label>类型</label><select class="select"><option>公告</option><option>站内信</option><option>审核通知</option></select></div><div class="field"><label>标题</label><input class="input" placeholder="一句话说明这条消息"></div><div class="field"><label>正文</label><textarea class="textarea" placeholder="支持 Markdown"></textarea></div><div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn btn--accent" type="submit">发送</button></div></form>`);
-      if (e.target.closest('[data-add-role]')) SN.openModal(`<h2>新建角色</h2><p class="m-sub">角色创建后可在权限矩阵中勾选权限。</p><form class="auth-form"><div class="field"><label>角色名称</label><input class="input" placeholder="例如：实习审核"></div><div class="field"><label>职责说明</label><textarea class="textarea" style="min-height:72px"></textarea></div><div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn btn--accent" type="submit">创建</button></div></form>`);
       if (e.target.closest('[data-new-issue]')) SN.toast('已创建 2027 春季刊草稿（演示）');
       if (e.target.closest('[data-new-article]')) SN.toast('已打开新建文章面板（演示）');
       if (e.target.closest('[data-invite]')) SN.toast('邀请链接已复制（演示）');
-      if (e.target.closest('[data-msg-send]')) SN.toast('消息已重新发送（演示）');
-      if (e.target.closest('[data-msg-edit]')) SN.toast('已进入编辑模式（演示）');
-      if (e.target.closest('[data-save-formula]')) SN.toast('评分参数已保存并发布，已写入审计日志');
-      if (e.target.closest('[data-reset-formula]')) { const k = document.getElementById('param-k'); const c = document.getElementById('param-c'); if (k) k.value = '12.5'; if (c) c.value = '15'; SN.toast('已恢复默认参数'); }
     };
     document.addEventListener('click', SN._adminDocClick);
-    const pu = document.getElementById('preview-u');
-    const pd = document.getElementById('preview-d');
-    if (pu && pd) {
-      const sync = () => {
-        const s = SN.score(pu.value, pd.value);
-        const st = SN.statusOf(pu.value, pd.value);
-        document.getElementById('preview-score').textContent = s.toFixed(1);
-        const el = document.getElementById('preview-status');
-        el.textContent = st.label;
-        el.className = 'badge ' + (st.label === '精品' ? 'badge--gold' : st.label === '正常' ? 'badge--pine' : '');
-      };
-      pu.addEventListener('input', sync); pd.addEventListener('input', sync); sync();
-    }
+
+    bindScoringPreview();
+
     const search = document.getElementById('article-search');
     if (search) search.addEventListener('input', () => {
       const q = search.value.trim().toLowerCase();
@@ -317,8 +422,257 @@
     });
   }
 
+  function renderMessagesPage() {
+    selectedMessage = selectedMessage || null;
+    document.getElementById('admin-content').innerHTML = renderMessages();
+    bindPage();
+  }
+
+  function openMessageEditor(m) {
+    const editing = !!m;
+    SN.openModal(`${editing ? '<p class="eyebrow">EDIT MESSAGE</p>' : ''}<h2>${editing ? '编辑已发消息' : '新建消息'}</h2><p class="m-sub">公告会展示在站内消息中心；站内信与审核通知只发给相关用户。</p>
+      <form class="auth-form" data-msg-form>
+        <div class="field"><label>类型</label><select class="select" name="type"><option${m && m.type === '公告' ? ' selected' : ''}>公告</option><option${m && m.type === '站内信' ? ' selected' : ''}>站内信</option><option${m && m.type === '审核通知' ? ' selected' : ''}>审核通知</option></select></div>
+        <div class="field"><label>标题</label><input class="input" name="title" value="${editing ? SN.esc(m.title) : ''}" placeholder="一句话说明这条消息" required></div>
+        <div class="field"><label>正文</label><textarea class="textarea" name="body" placeholder="支持 Markdown，每行一段" style="min-height:110px" required>${editing ? SN.esc(m.body.join('\n')) : ''}</textarea></div>
+        <div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn btn--accent" type="submit">${editing ? '保存修改' : '发布消息'}</button></div>
+      </form>`);
+    const form = SN.qs('[data-msg-form]');
+    if (!form) return;
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const type = form.querySelector('[name="type"]').value;
+      const title = (form.querySelector('[name="title"]').value || '').trim();
+      const body = (form.querySelector('[name="body"]').value || '').split(/\n+/).map((s) => s.trim()).filter(Boolean);
+      if (!title || !body.length) { SN.toast('请填写标题与正文'); return; }
+      if (editing) {
+        m.type = type; m.title = title; m.body = body;
+      } else {
+        const item = { id: 'msg' + Date.now(), type, title, date: '2026-12-20', status: type === '公告' ? '已发布' : '已发送', reach: '待统计', author: SN.adminUser.name, body };
+        admin.messages.unshift(item);
+        selectedMessage = item.id;
+        messageFilter = '全部';
+      }
+      SN.closeModal();
+      renderMessagesPage();
+      SN.toast(editing ? '消息已更新' : '消息已发布');
+    });
+  }
+
+  function openWithdrawModal(m) {
+    SN.openModal(`<p class="eyebrow">WITHDRAW</p><h2 style="margin-top:8px">撤回「${SN.esc(m.title)}」？</h2><p class="m-sub">撤回后消息会从站内消息中心下架，状态将变为“已撤回”。之后可以重新发送。</p><div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn btn--accent" type="button" data-confirm-withdraw>确认撤回</button></div>`);
+    const btn = SN.qs('[data-confirm-withdraw]');
+    if (btn) btn.addEventListener('click', () => {
+      m.status = '已撤回';
+      SN.closeModal();
+      renderMessagesPage();
+      SN.toast('消息已撤回');
+    });
+  }
+
+  function openCommunityModal(item, kind) {
+    const isReport = kind === 'report';
+    const actions = isReport
+      ? ['忽略并关闭工单', '删除内容', '隐藏内容', '警告作者', '禁言 1 天', '禁言 7 天', '永久禁言', '转交内容编辑']
+      : ['维持原判', '撤销处罚并恢复内容', '解除限流', '撤销禁言', '退回修改', '转交内容编辑'];
+    SN.openModal(`<p class="eyebrow">${isReport ? 'REPORT' : 'APPEAL'} ${SN.esc(item.id)}</p><h2 style="margin-top:8px">处理 ${SN.esc(item.target || item.user || '')}</h2><p class="m-sub">${isReport ? `${SN.esc(item.type)} · 举报人 ${SN.esc(item.reporter)}` : `${SN.esc(item.user)} 的申诉`} · ${SN.esc(item.time)}</p><div class="notice">${SN.esc(item.reason)}</div>
+      <div class="form-grid" style="margin-top:16px"><div class="field"><label>处置动作</label><select class="select" id="community-action">${actions.map((a) => `<option>${a}</option>`).join('')}</select><span class="hint">选择实际执行的动作，而不只是填写意见。</span></div><div class="field"><label>处理意见</label><textarea class="textarea" id="community-note" placeholder="记录处理理由，会同步给相关用户。" style="min-height:76px"></textarea></div></div>
+      <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn btn--accent" type="button" data-apply-community>确认执行</button></div>`);
+    const btn = SN.qs('[data-apply-community]');
+    if (!btn) return;
+    btn.addEventListener('click', () => {
+      const action = document.getElementById('community-action').value;
+      const note = (document.getElementById('community-note').value || '').trim();
+      item.action = action;
+      item.handledBy = SN.adminUser.name;
+      item.handledAt = '2026-12-20';
+      if (isReport) {
+        item.status = '已处理';
+        if (action.includes('禁言')) {
+          const target = admin.usersAdmin.find((u) => u.name === item.target);
+          if (target) target.status = action;
+        }
+      } else {
+        item.status = action === '维持原判' ? '已驳回' : '已通过';
+      }
+      SN.closeModal();
+      document.getElementById('admin-content').innerHTML = renderCommunity();
+      bindPage();
+      SN.toast(`${item.id} 已处理：${action}${note ? '（已记录意见）' : ''}`);
+    });
+  }
+
+  function openPersonnelAdjust(prefillId) {
+    if (!SN.adminUser || SN.adminUser.role !== '超级管理员') {
+      SN.toast('只有超级管理员可以调整管理员');
+      return;
+    }
+    const roles = admin.roles.map((r, i) => `<option value="${SN.esc(r.name)}">Lv.${i + 1} · ${SN.esc(r.name)}</option>`).join('');
+    SN.openModal(`<p class="eyebrow">PERSONNEL ADJUSTMENT</p><h2 style="margin-top:8px">人员调整</h2><p class="m-sub">输入用户 ID 后会自动识别已有管理员权限等级；已有管理员将修改等级，新用户将新建后台账号。</p>
+      <form class="auth-form" data-adjust-form>
+        <div class="field"><label>用户 ID</label><input class="input" id="adjust-id" value="${prefillId ? SN.esc(prefillId) : ''}" placeholder="例如：u10086 / palala / 新用户ID" required></div>
+        <div class="notice" id="adjust-hint">请输入用户 ID。</div>
+        <div class="field"><label>目标等级 / 角色</label><select class="select" id="adjust-role">${roles}</select><span class="hint">新管理员初始密码为 123456，可在 /admin/ 专用入口登录。</span></div>
+        <div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn btn--accent" type="submit">确认调整</button></div>
+      </form>`);
+    const form = SN.qs('[data-adjust-form]');
+    const idInput = document.getElementById('adjust-id');
+    const roleSelect = document.getElementById('adjust-role');
+    const hint = document.getElementById('adjust-hint');
+    function syncHint() {
+      const id = (idInput.value || '').trim();
+      if (!id) { hint.textContent = '请输入用户 ID。'; return; }
+      const acct = admin.admins.find((a) => a.id === id);
+      const user = admin.usersAdmin.find((u) => u.id === id);
+      if (acct) {
+        if (acct.special) { hint.textContent = '这是系统审核模块，不能作为管理员账号调整。'; return; }
+        roleSelect.value = acct.role;
+        hint.textContent = `已有管理员：${acct.name} · Lv.${acct.level} ${acct.role}。提交后将修改为所选等级。`;
+      } else if (user) {
+        hint.textContent = `已找到用户：${user.name}（${user.role}），尚未开通管理员权限。提交后将新建后台账号。`;
+      } else {
+        hint.textContent = '未找到该用户 ID；提交后将按此 ID 新建管理员账号。';
+      }
+    }
+    idInput.addEventListener('input', syncHint);
+    if (prefillId) syncHint();
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const id = (idInput.value || '').trim();
+      const role = roleSelect.value;
+      if (!id) { SN.toast('请输入用户 ID'); return; }
+      if (id === 'system') { SN.toast('系统模块不可调整'); return; }
+      const level = Math.max(1, admin.roles.findIndex((r) => r.name === role) + 1);
+      const existing = admin.admins.find((a) => a.id === id);
+      if (existing) {
+        existing.role = role;
+        existing.level = level;
+        existing.status = existing.status === '限流' ? existing.status : '正常';
+        saveAdminStore();
+        SN.closeModal();
+        renderPage();
+        SN.toast(`已调整 ${existing.name} 为 Lv.${level} ${role}`);
+        return;
+      }
+      const user = admin.usersAdmin.find((u) => u.id === id);
+      admin.admins.push({ id, name: user ? user.name : id, role, level, status: '正常', email: user ? user.email || '' : '', since: '2026-12-20', lastLogin: '—', password: '123456' });
+      saveAdminStore();
+      SN.closeModal();
+      renderPage();
+      SN.toast(`已新建管理员 ${user ? user.name : id}，初始密码 123456`);
+    });
+  }
+
+  function scoringCfg() {
+    const def = { k: 12.5, c: 15, gold: 8, warn: -5, lock: -8, min: 5 };
+    try {
+      const saved = JSON.parse(localStorage.getItem('sn_scoring_cfg') || 'null');
+      return saved ? Object.assign(def, saved) : def;
+    } catch (e) { return def; }
+  }
+
+  function saveScoringCfg() {
+    const num = (id, fallback) => {
+      const el = document.getElementById(id);
+      const v = el ? parseFloat(el.value) : NaN;
+      return Number.isFinite(v) ? v : fallback;
+    };
+    const cfg = {
+      k: num('param-k', 12.5), c: num('param-c', 15),
+      gold: num('threshold-gold', 8), warn: num('threshold-warn', -5), lock: num('threshold-lock', -8), min: num('threshold-min', 5)
+    };
+    try { localStorage.setItem('sn_scoring_cfg', JSON.stringify(cfg)); } catch (e) { /* ignore */ }
+    bindScoringPreview();
+    SN.toast(`已保存并发布：精品阈值 ${cfg.gold}，预警阈值 ${cfg.warn}，锁定阈值 ${cfg.lock}`);
+  }
+
+  function bindScoringPreview() {
+    const pu = document.getElementById('preview-u');
+    const pd = document.getElementById('preview-d');
+    if (!pu || !pd) return;
+    const val = (id, fallback) => {
+      const el = document.getElementById(id);
+      const v = el ? parseFloat(el.value) : NaN;
+      return Number.isFinite(v) ? v : fallback;
+    };
+    const sync = () => {
+      const k = val('param-k', 12.5), c = val('param-c', 15);
+      const u = Math.max(0, val('preview-u', 0)), d = Math.max(0, val('preview-d', 0));
+      const min = val('threshold-min', 5), gold = val('threshold-gold', 8), warn = val('threshold-warn', -5), lock = val('threshold-lock', -8);
+      const score = k * (u - d) / (u + d + c);
+      let label = '正常';
+      if (u + d >= min) {
+        if (score > gold) label = '精品';
+        else if (score < lock) label = '锁定';
+        else if (score < warn) label = '预警';
+      } else { label = '票数不足'; }
+      const scoreEl = document.getElementById('preview-score');
+      if (scoreEl) scoreEl.textContent = score.toFixed(1);
+      const st = document.getElementById('preview-status');
+      if (st) {
+        st.textContent = label;
+        st.className = 'badge ' + (label === '精品' ? 'badge--gold' : label === '正常' ? 'badge--pine' : label === '预警' ? '' : 'badge--ink');
+      }
+    };
+    ['param-k', 'param-c', 'preview-u', 'preview-d', 'threshold-gold', 'threshold-warn', 'threshold-lock', 'threshold-min'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('input', sync);
+    });
+    sync();
+  }
+
+  function renderAdminLogin(message) {
+    const root = document.getElementById('admin-root');
+    root.innerHTML = `<div class="admin-login">
+      <div class="admin-login__side">
+        <div class="admin-login__brand"><span class="seal">SN</span><div><strong>SUPER NATURE</strong><span>ADMIN CONSOLE</span></div></div>
+        <p class="eyebrow">ADMIN ACCESS / 后台登录</p>
+        <h1>只有登记在册的管理员，<br>才能进入这间档案室。</h1>
+        <p>后台入口不在前台任何页面露出。每次新访问都需要验证管理员账号，登录行为会写入后台登录记录。</p>
+        <div class="admin-login__code">SUPER NATURE · INTERNAL ARCHIVE</div>
+      </div>
+      <div class="admin-login__panel">
+        <form class="admin-login__form" id="admin-login-form">
+          <p class="eyebrow">SIGN IN</p>
+          <h2>管理员登录</h2>
+          <div class="field"><label>用户 ID / 管理员账号</label><input class="input" id="admin-login-id" autocomplete="username" placeholder="例如：u10086" required></div>
+          <div class="field"><label>密码</label><input class="input" id="admin-login-password" type="password" autocomplete="current-password" placeholder="初始密码 123456" required></div>
+          <div class="admin-login__error" id="admin-login-error">${message || ''}</div>
+          <button class="btn btn--block" type="submit">登录后台</button>
+          <p class="admin-login__hint">演示账号：u10086 / 123456（超级管理员）<br>其余管理员账号密码同为 123456；新调整的管理员初始密码也是 123456。</p>
+        </form>
+      </div>
+    </div>`;
+
+    const form = document.getElementById('admin-login-form');
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const id = (document.getElementById('admin-login-id').value || '').trim();
+      const pwd = document.getElementById('admin-login-password').value || '';
+      const acct = admin.admins.find((a) => a.id === id && !a.special);
+      if (!acct || acct.password !== pwd) {
+        document.getElementById('admin-login-error').textContent = '账号或密码错误。只有后台数据库中登记的管理员账号可以登录。';
+        return;
+      }
+      if (acct.status === '停用') {
+        document.getElementById('admin-login-error').textContent = '该管理员账号已停用，请联系超级管理员。';
+        return;
+      }
+      const now = new Date();
+      const ts = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0') + ' ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+      admin.loginRecords.unshift({ adminId: acct.id, name: acct.name, time: ts, ip: '当前会话', device: 'Chrome · Windows', result: '成功' });
+      saveLoginRecords();
+      const session = { id: acct.id, name: acct.name, role: acct.role, level: acct.level, time: ts };
+      writeAdminSession(session);
+      location.reload();
+    });
+  }
+
   function init() {
     current = document.body.dataset.admin || 'dashboard';
+    const session = readAdminSession();
+    if (!session) { renderAdminLogin(); return; }
+    SN.adminUser = session;
     const root = document.getElementById('admin-root');
     root.innerHTML = `<div class="admin-shell">${sidebar()}<div class="admin-main">${topbar()}<div class="admin-content" id="admin-content"></div></div></div>`;
     renderPage();
@@ -326,6 +680,10 @@
     if (menuBtn) menuBtn.addEventListener('click', () => document.getElementById('admin-side').classList.toggle('open'));
     document.addEventListener('click', (e) => {
       if (e.target.closest('[data-close]')) SN.closeModal();
+      if (e.target.closest('[data-admin-logout]')) {
+        clearAdminSession();
+        location.reload();
+      }
     });
   }
 

@@ -5,9 +5,11 @@
   let tab = params.get('tab') === 'following' ? 'following' : 'followers';
   let query = '';
   const followed = new Set(['palala', 'heimao', 'jingling']);
+  const mutualBase = new Set(['palala', 'heimao']);
   const me = d.users.u10086;
 
   window.SN_PAGE = function () {
+    if (!SN.auth.isLoggedIn()) { document.getElementById('main').innerHTML = SN.auth.gate('登录后查看关注与观众', '该页面包含账号相关内容，登录后即可查看和操作。'); return; }
     render();
   };
 
@@ -51,12 +53,13 @@
           <div class="connections-list">
             ${list.length ? list.map((p) => {
               const isFollowing = followed.has(p.id);
+              const isMutual = isFollowing && mutualBase.has(p.id);
               return `<div class="person-row">
-                <a href="profile.html?id=${encodeURIComponent(p.id)}">${SN.avatar(p.name, p.color || 'c1')}</a>
-                <div><h4><a href="profile.html?id=${encodeURIComponent(p.id)}">${SN.esc(p.name)}</a></h4><span class="p-handle">@${SN.esc(p.handle || p.id)} · ${SN.esc(p.role || '读者')} · ${p.works || 0} 篇</span><p class="p-bio">${SN.esc(p.bio || '')}</p></div>
+                <a href="profile.html?id=${encodeURIComponent(p.id)}" target="_blank" rel="noopener">${SN.avatar(p.name, p.color || 'c1')}</a>
+                <div><h4><a href="profile.html?id=${encodeURIComponent(p.id)}" target="_blank" rel="noopener">${SN.esc(p.name)}</a></h4><span class="p-handle">@${SN.esc(p.handle || p.id)} · ${SN.esc(p.role || '读者')} · ${p.works || 0} 篇</span><p class="p-bio">${SN.esc(p.bio || '')}</p></div>
                 <div class="p-actions">
-                  <button class="btn btn--ghost btn--sm ${isFollowing ? 'is-following' : ''}" type="button" data-follow-user="${p.id}">${isFollowing ? '已关注' : '关注'}</button>
-                  <a class="btn btn--quiet btn--sm" href="chat.html?user=${encodeURIComponent(p.id)}">私信</a>
+                  <button class="btn btn--ghost btn--sm ${isFollowing ? 'is-following' : ''} ${isMutual ? 'is-mutual' : ''}" type="button" data-follow-user="${p.id}">${isMutual ? '已互关' : isFollowing ? '已关注' : '关注'}</button>
+                  <a class="btn btn--quiet btn--sm" href="mailbox.html?section=dm&user=${encodeURIComponent(p.id)}">私信</a>
                 </div>
               </div>`;
             }).join('') : SN.empty('没有找到用户', '换个关键词搜索。')}
@@ -73,14 +76,20 @@
       const id = b.dataset.followUser;
       if (followed.has(id)) {
         followed.delete(id);
-        b.classList.remove('is-following');
+        b.classList.remove('is-following', 'is-mutual');
         b.textContent = '关注';
       } else {
         followed.add(id);
         b.classList.add('is-following');
-        b.textContent = '已关注';
+        if (mutualBase.has(id)) {
+          b.classList.add('is-mutual');
+          b.textContent = '已互关';
+        } else {
+          b.classList.remove('is-mutual');
+          b.textContent = '已关注';
+        }
       }
-      SN.toast(followed.has(id) ? '已关注' : '已取消关注');
+      SN.toast(followed.has(id) ? (mutualBase.has(id) ? '已互关' : '已关注') : '已取消关注');
     }));
     const search = document.getElementById('people-search');
     if (search) {

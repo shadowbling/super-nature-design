@@ -2,6 +2,7 @@
   const SN = window.SN;
 
   window.SN_PAGE = function () {
+    if (!SN.auth.isLoggedIn()) { document.getElementById('main').innerHTML = SN.auth.gate('登录后修改设置', '该页面包含账号相关内容，登录后即可查看和操作。'); return; }
     const main = document.getElementById('main');
     main.innerHTML = `
       <section class="page-head">

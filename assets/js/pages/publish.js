@@ -8,7 +8,8 @@
   const editArticle = editing ? SN.article(editing) : null;
 
   window.SN_PAGE = function () {
-    const identities = d.identities;
+    if (!SN.auth.isLoggedIn()) { document.getElementById('main').innerHTML = SN.auth.gate('登录后投稿', '该页面包含账号相关内容，登录后即可查看和操作。'); return; }
+    const identities = d.identities.filter((i) => i.owner === 'u10086');
     const main = document.getElementById('main');
     main.innerHTML = `
       <section class="page-head" style="padding-bottom:24px">

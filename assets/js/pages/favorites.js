@@ -3,6 +3,7 @@
   const d = SN.data;
 
   window.SN_PAGE = function () {
+    if (!SN.auth.isLoggedIn()) { document.getElementById('main').innerHTML = SN.auth.gate('登录后查看收藏夹', '该页面包含账号相关内容，登录后即可查看和操作。'); return; }
     const saved = [d.articles[0], d.articles[3], d.articles[6], d.articles[8], d.articles[13]];
     const main = document.getElementById('main');
     main.innerHTML = `

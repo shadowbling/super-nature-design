@@ -6,7 +6,7 @@
     const featured = d.articles.filter((a) => a.status !== '待审核' && a.status !== '锁定');
     const recs = featured.slice().sort((a, b) => SN.score(b.up, b.down) - SN.score(a.up, a.down)).slice(0, 6);
     const latest = featured.slice().sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
-    const issue = d.journals[0];
+    const call = d.currentCall;
     const totalReads = featured.reduce((s, a) => s + a.views, 0);
 
     const html = `
@@ -30,12 +30,13 @@
             </div>
           </div>
           <aside class="hero-feature">
-            <div class="feature-label"><span>本期季刊 · CURRENT ISSUE</span><span>NO. 12</span></div>
-            ${SN.cover(issue)}
+            <div class="feature-label"><span>本期季刊 · 征稿中</span><span>NO. 13</span></div>
+            ${SN.callCover(call)}
             <div class="feature-caption">
-              <h3>${SN.esc(issue.theme)}</h3>
-              <p>${SN.esc(issue.intro)}</p>
-              <div class="feature-meta"><span>${SN.esc(issue.season)}</span><a class="text-link" href="journal.html?id=${issue.id}">阅读本期 ${SN.icon('arrow')}</a></div>
+              <h3>${SN.esc(call.theme)}</h3>
+              <p>${SN.esc(call.intro)}</p>
+              <p class="small muted" style="margin-top:8px">已接收 ${call.submitted} 篇稿件审核中 · 截稿 ${SN.esc(call.deadline.replace(/-/g, '.'))}</p>
+              <div class="feature-meta"><span>${SN.esc(call.season)}</span><a class="text-link" href="journals.html">查看征稿 ${SN.icon('arrow')}</a></div>
             </div>
           </aside>
         </div>
@@ -54,12 +55,12 @@
             <div class="panel">
               <div class="side-title"><h3>最近入库</h3><span>LATEST</span></div>
               <div class="latest-list">${latest.map((a, i) => `
-                <div class="latest-item"><span class="n">${String(i + 1).padStart(2, '0')}</span><div><h4><a href="${SN.articleHref(a)}">${SN.esc(a.title)}</a></h4><div class="m">${SN.esc(a.no)} · ${SN.zone(a.zone).name}</div></div></div>`).join('')}</div>
+                <div class="latest-item"><span class="n">${String(i + 1).padStart(2, '0')}</span><div><h4><a href="${SN.articleHref(a)}" target="_blank" rel="noopener">${SN.esc(a.title)}</a></h4><div class="m">${SN.esc(a.no)} · ${SN.zone(a.zone).name}</div></div></div>`).join('')}</div>
             </div>
             <div class="panel">
               <div class="side-title"><h3>频道速递</h3><a class="text-link" href="channel.html">进入频道 ${SN.icon('arrow')}</a></div>
               <div>${d.posts.slice(0, 3).map((p) => `
-                <div class="channel-post-row">${SN.avatar(p.author.name, p.author.color, 'sm')}<div><h4><a href="channel-post.html?id=${p.id}">${SN.esc(p.title)}</a></h4><div class="m"><span>${SN.esc(p.author.name)}</span><span>${p.comments} 回复</span></div></div></div>`).join('')}</div>
+                <div class="channel-post-row">${SN.avatar(p.author.name, p.author.color, 'sm')}<div><h4><a href="channel-post.html?id=${p.id}" target="_blank" rel="noopener">${SN.esc(p.title)}</a></h4><div class="m"><span>${SN.esc(p.author.name)}</span><span>${p.comments} 回复</span></div></div></div>`).join('')}</div>
             </div>
             <div class="quote-block"><p>“设定不是名词表，而是让读者相信‘做这件事要付出什么’的装置。”</p><cite>—— SN-A-20261212-8F3K · 用户10086</cite></div>
           </aside>
@@ -92,7 +93,7 @@
             <div class="section-head"><div><p class="eyebrow">CHANNEL</p><h2>频道里，先随便聊聊</h2></div><a class="text-link" href="channel.html">全部帖子 ${SN.icon('arrow')}</a></div>
             <p class="lead" style="margin-bottom:20px">篇幅太小、算不上文章的内容，可以发在频道：吐槽、求助、灵感、失败设定，或者一句还没想清楚的暴论。</p>
             ${d.posts.slice(1, 4).map((p) => `
-              <div class="channel-post-row">${SN.avatar(p.author.name, p.author.color, 'sm')}<div><h4><a href="channel-post.html?id=${p.id}">${SN.esc(p.title)}</a></h4><div class="m"><span>${SN.esc(p.author.name)}</span><span>${p.views} 浏览</span><span>${p.comments} 回复</span></div></div></div>`).join('')}
+              <div class="channel-post-row">${SN.avatar(p.author.name, p.author.color, 'sm')}<div><h4><a href="channel-post.html?id=${p.id}" target="_blank" rel="noopener">${SN.esc(p.title)}</a></h4><div class="m"><span>${SN.esc(p.author.name)}</span><span>${p.views} 浏览</span><span>${p.comments} 回复</span></div></div></div>`).join('')}
           </div>
           <div>
             <div class="panel" style="padding:26px">

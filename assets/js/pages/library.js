@@ -11,6 +11,9 @@
     kind: params.get('kind') || 'all',
     score: params.get('score') || 'all',
     journal: params.get('journal') === 'only' ? 'only' : 'all',
+    kw: params.get('kw') || '',
+    author: params.get('author') || '',
+    no: params.get('no') || '',
     sort: params.get('sort') || 'latest'
   };
 
@@ -36,9 +39,15 @@
   }
 
   function filtered() {
+    const kw = state.kw.trim().toLowerCase();
+    const author = state.author.trim().toLowerCase();
+    const no = state.no.trim().toLowerCase();
     return base.filter((a) => {
       if (state.zone !== 'all' && a.zone !== state.zone) return false;
       if (!matchesTag(a, state.tag)) return false;
+      if (kw && !(a.title + a.abstract + a.tags.join('')).toLowerCase().includes(kw)) return false;
+      if (author && !a.author.name.toLowerCase().includes(author)) return false;
+      if (no && !a.no.toLowerCase().includes(no)) return false;
       if (state.time === 'week' && daysAgo(a.date) > 7) return false;
       if (state.time === 'month' && daysAgo(a.date) > 30) return false;
       if (state.kind !== 'all' && a.author.kind !== state.kind) return false;
@@ -60,6 +69,9 @@
     if (state.kind !== 'all') q.set('kind', state.kind);
     if (state.score !== 'all') q.set('score', state.score);
     if (state.journal === 'only') q.set('journal', 'only');
+    if (state.kw.trim()) q.set('kw', state.kw.trim());
+    if (state.author.trim()) q.set('author', state.author.trim());
+    if (state.no.trim()) q.set('no', state.no.trim());
     if (state.sort !== 'latest') q.set('sort', state.sort);
     const s = q.toString();
     history.replaceState(null, '', 'library.html' + (s ? '?' + s : ''));
@@ -81,17 +93,39 @@
     if (state.kind !== 'all') chips.push(['kind', '身份：' + (state.kind === 'self' ? '本尊' : '虚拟身份')]);
     if (state.score !== 'all') chips.push(['score', '评分：' + ({ gold: '精品', normal: '正常', warn: '预警' }[state.score] || state.score)]);
     if (state.journal === 'only') chips.push(['journal', '收录：已入季刊']);
+    if (state.kw.trim()) chips.push(['kw', '关键词：' + state.kw.trim()]);
+    if (state.author.trim()) chips.push(['author', '作者：' + state.author.trim()]);
+    if (state.no.trim()) chips.push(['no', '编号：' + state.no.trim()]);
     return chips.length ? `<div class="active-filters">${chips.map((c) => `<span class="active-chip">${c[1]}<button type="button" data-clear-filter="${c[0]}" aria-label="移除">×</button></span>`).join('')}<button type="button" class="filter-reset" data-clear-all>清除全部</button></div>` : '';
+  }
+
+  function advSearch() {
+    const tagOptions = tagList.map((t) => `<option value="${SN.esc(t.name)}"${state.tag === t.name ? ' selected' : ''}>${SN.esc(t.name)}（${t.count}）</option>`).join('');
+    return `<form class="adv-search" id="adv-form">
+      <div class="adv-search__head"><div><p class="eyebrow">ADVANCED SEARCH</p><h2>高级检索</h2></div><span class="small muted">多个条件可同时生效，模仿知网的多维检索</span></div>
+      <div class="adv-grid">
+        <label class="adv-field"><span>标题 / 关键词</span><input name="kw" value="${SN.esc(state.kw)}" placeholder="标题、摘要或 Tag 中的词"></label>
+        <label class="adv-field"><span>作者</span><input name="author" value="${SN.esc(state.author)}" placeholder="本尊或虚拟身份名"></label>
+        <label class="adv-field"><span>文章编号</span><input name="no" value="${SN.esc(state.no)}" placeholder="如 SN-A-20261212-8F3K"></label>
+        <label class="adv-field"><span>分区</span><select name="zone"><option value="all"${state.zone === 'all' ? ' selected' : ''}>全部分区</option>${d.zones.map((z) => `<option value="${z.key}"${state.zone === z.key ? ' selected' : ''}>${z.key} · ${z.name}</option>`).join('')}</select></label>
+        <label class="adv-field"><span>题材</span><select name="tag"><option value="all"${state.tag === 'all' ? ' selected' : ''}>全部题材</option>${tagOptions}</select></label>
+        <label class="adv-field"><span>时间</span><select name="time"><option value="all"${state.time === 'all' ? ' selected' : ''}>全部时间</option><option value="week"${state.time === 'week' ? ' selected' : ''}>近一周</option><option value="month"${state.time === 'month' ? ' selected' : ''}>近一月</option></select></label>
+        <label class="adv-field"><span>身份</span><select name="kind"><option value="all"${state.kind === 'all' ? ' selected' : ''}>全部身份</option><option value="self"${state.kind === 'self' ? ' selected' : ''}>本尊</option><option value="virtual"${state.kind === 'virtual' ? ' selected' : ''}>虚拟身份</option></select></label>
+        <label class="adv-field"><span>评分</span><select name="score"><option value="all"${state.score === 'all' ? ' selected' : ''}>全部</option><option value="gold"${state.score === 'gold' ? ' selected' : ''}>精品</option><option value="normal"${state.score === 'normal' ? ' selected' : ''}>正常</option><option value="warn"${state.score === 'warn' ? ' selected' : ''}>预警</option></select></label>
+        <label class="adv-field"><span>收录</span><select name="journal"><option value="all"${state.journal === 'all' ? ' selected' : ''}>全部</option><option value="only"${state.journal === 'only' ? ' selected' : ''}>已入季刊</option></select></label>
+      </div>
+      <div class="adv-actions"><button class="btn btn--sm" type="submit">检索</button><button class="btn btn--ghost btn--sm" type="button" id="adv-reset">重置条件</button><span class="tiny muted">所有条件同时生效 · 侧栏快捷筛选与高级检索同步</span></div>
+    </form>`;
   }
 
   function render() {
     const list = filtered();
     const current = state.zone === 'all' ? null : SN.zone(state.zone);
-    const anyFilter = state.zone !== 'all' || state.tag !== 'all' || state.time !== 'all' || state.kind !== 'all' || state.score !== 'all' || state.journal === 'only';
+    const anyFilter = state.zone !== 'all' || state.tag !== 'all' || state.time !== 'all' || state.kind !== 'all' || state.score !== 'all' || state.journal === 'only' || state.kw.trim() || state.author.trim() || state.no.trim();
     const title = state.tag !== 'all' ? `题材 · ${state.tag}` : current ? current.key + ' 区 · ' + current.name : anyFilter ? '筛选出的文献' : '全部文献，按你的方式读。';
     const lead = state.tag !== 'all'
       ? `共 ${list.length} 篇文献包含“${SN.esc(state.tag)}”。题材来自作者投稿时填写的关键词（Tag）与编辑推荐；点击任一题材，会自动把标题、摘要或 Tag 中含该词的文章聚合在一起。搜索词不会自动变成题材。`
-      : current ? current.desc : '五个分区分别对应不同的写作伦理与审核标准。你可以按分区、题材、时间、身份、评分或季刊收录筛选，点击侧栏任一题材即可聚合展示相关内容。';
+      : current ? current.desc : '五个分区分别对应不同的写作伦理与审核标准。支持像知网一样同时使用多个平行条件：标题/关键词、作者、文章编号、分区、题材、时间、身份、评分与季刊收录。';
 
     const main = document.getElementById('main');
     main.innerHTML = `
@@ -147,6 +181,7 @@
           <div class="notice" style="margin-top:18px">当前为设计样例，共 ${base.length} 篇；真实数据接入后由后端分页。</div>
         </aside>
         <div>
+          ${advSearch()}
           <div class="result-head">
             <div class="count">${list.length} <small>篇文献</small></div>
             <div class="result-tools"><span class="tiny muted">排序</span>
@@ -170,15 +205,35 @@
     }));
     SN.qsa('[data-clear-filter]').forEach((b) => b.addEventListener('click', () => {
       const g = b.dataset.clearFilter;
-      state[g] = g === 'journal' ? 'all' : 'all';
+      state[g] = ['kw', 'author', 'no'].includes(g) ? '' : 'all';
       syncUrl();
       render();
     }));
     SN.qsa('[data-clear-all]').forEach((b) => b.addEventListener('click', () => {
       state.zone = state.tag = state.time = state.kind = state.score = state.journal = 'all';
+      state.kw = state.author = state.no = '';
       syncUrl();
       render();
     }));
+    const advForm = document.getElementById('adv-form');
+    if (advForm) {
+      advForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const fd = new FormData(advForm);
+        ['kw', 'author', 'no', 'zone', 'tag', 'time', 'kind', 'score', 'journal'].forEach((k) => {
+          state[k] = String(fd.get(k) || '').trim();
+        });
+        syncUrl();
+        render();
+      });
+      const reset = document.getElementById('adv-reset');
+      if (reset) reset.addEventListener('click', () => {
+        state.zone = state.tag = state.time = state.kind = state.score = state.journal = 'all';
+        state.kw = state.author = state.no = '';
+        syncUrl();
+        render();
+      });
+    }
     const sortEl = document.getElementById('sort');
     if (sortEl) sortEl.addEventListener('change', () => { state.sort = sortEl.value; syncUrl(); render(); });
   }

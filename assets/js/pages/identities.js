@@ -3,6 +3,14 @@
   const d = SN.data;
 
   window.SN_PAGE = function () {
+    if (!SN.auth.isLoggedIn()) {
+      document.getElementById('main').innerHTML = SN.auth.gate('登录后管理身份', '该页面包含账号相关内容，登录后即可查看和操作。');
+      return;
+    }
+    render();
+  };
+
+  function render() {
     const mine = d.identities.filter((i) => i.owner === 'u10086');
     const main = document.getElementById('main');
     main.innerHTML = `
@@ -23,10 +31,10 @@
                 ${SN.avatar(i.name, i.color)}
                 <div><h3><a href="identity.html?id=${i.id}">${SN.esc(i.name)}</a> ${i.kind === 'self' ? '<span class="badge badge--pine">本尊</span>' : '<span class="badge badge--ink">虚拟身份</span>'}</h3><p>${SN.esc(i.desc)}</p><div class="meta" style="margin-top:5px"><span>${i.works} 篇作品</span><span>创建于 ${i.since}</span><span>${i.kind === 'virtual' ? '可用于 B / C / E 区' : '可用于全部分区'}</span></div></div>
                 <div class="meta" style="justify-content:flex-end">${i.kind === 'self' ? '<span class="status status--ok">默认身份</span>' : '<span class="status">可切换</span>'}</div>
-                <div class="act"><a class="text-link" href="identity.html?id=${i.id}">作品</a><button class="btn btn--ghost btn--sm" data-edit>编辑</button><button class="btn btn--quiet btn--sm" data-use>使用</button></div>
+                <div class="act"><a class="text-link" href="identity.html?id=${i.id}">作品</a><button class="btn btn--ghost btn--sm" type="button" data-edit="${i.id}">编辑</button><button class="btn btn--quiet btn--sm" type="button" data-use>使用</button>${i.kind === 'self' ? '<span class="tiny dim">本尊不可删除</span>' : `<button class="btn btn--quiet btn--sm" type="button" data-delete="${i.id}" style="color:var(--danger)">删除</button>`}</div>
               </div>`).join('')}
             </div>
-            <div class="notice" style="margin-top:16px">虚拟身份不能用于 A 区投稿，也不能用来反驳本尊身份的文章。系统会在提交时校验身份类别，不通过则直接拦截。</div>
+            <div class="notice" style="margin-top:16px">虚拟身份不能用于 A 区投稿，也不能用来反驳本尊身份的文章。系统会在提交时校验身份类别，不通过则直接拦截。编辑可修改名称与简介；删除仅对虚拟身份开放。</div>
           </div>
           <aside class="profile-side">
             <div class="panel"><div class="side-title"><h3>身份规则</h3><span>RULES</span></div><dl class="data-list"><div class="data-row"><dt>A 区</dt><dd>仅本尊</dd></div><div class="data-row"><dt>B / C / E 区</dt><dd>本尊或虚拟</dd></div><div class="data-row"><dt>D 区</dt><dd>与目标文章一致</dd></div><div class="data-row"><dt>联合投稿</dt><dd>需对方接受邀请</dd></div></dl><a class="text-link" style="margin-top:12px" href="about.html#identities">身份说明 ${SN.icon('arrow')}</a></div>
@@ -36,21 +44,80 @@
         </div>
       </div>`;
 
-    SN.qsa('[data-new-identity]').forEach((b) => b.addEventListener('click', newIdentity));
-    SN.qsa('[data-edit]').forEach((b) => b.addEventListener('click', newIdentity));
+    SN.qsa('[data-new-identity]').forEach((b) => b.addEventListener('click', () => openIdentity(null)));
+    SN.qsa('[data-edit]').forEach((b) => b.addEventListener('click', () => {
+      const i = d.identities.find((x) => x.id === b.dataset.edit);
+      if (i) openIdentity(i);
+    }));
     SN.qsa('[data-use]').forEach((b) => b.addEventListener('click', () => SN.toast('已切换身份（演示）')));
+    SN.qsa('[data-delete]').forEach((b) => b.addEventListener('click', () => {
+      const i = d.identities.find((x) => x.id === b.dataset.delete);
+      if (i) deleteIdentity(i);
+    }));
     SN.qsa('[data-accept]').forEach((b) => b.addEventListener('click', () => { b.textContent = '已接受'; b.disabled = true; SN.toast('已接受联合投稿邀请'); }));
-  };
+  }
 
-  function newIdentity() {
-    SN.openModal(`<h2>新建虚拟身份</h2><p class="m-sub">虚拟身份用于 B、C、E 区投稿，以及 D 区中反驳虚拟身份的文章。创建后不能直接改成另一种身份类型。</p>
+  function openIdentity(identity) {
+    const mine = d.identities.filter((i) => i.owner === 'u10086');
+    const hasSelf = mine.some((i) => i.kind === 'self');
+    const editing = !!identity;
+    SN.openModal(`<p class="eyebrow">${editing ? 'EDIT IDENTITY' : 'NEW IDENTITY'}</p><h2 style="margin-top:8px">${editing ? '编辑身份' : '新建身份'}</h2>
+      <p class="m-sub">${editing ? '修改名称与简介。身份类型创建后不可更改；本尊身份也不可删除。' : '虚拟身份用于 B、C、E 区投稿，以及 D 区中反驳虚拟身份的文章。'}</p>
       <form class="auth-form" data-identity-form>
-        <div class="field"><label>身份名称</label><input class="input" placeholder="例如：边境测绘员" required></div>
-        <div class="field"><label>身份类型</label><select class="select"><option>虚拟身份</option><option>本尊身份</option></select><span class="hint">每个账号只能有一个本尊身份。</span></div>
-        <div class="field"><label>一句话介绍</label><textarea class="textarea" style="min-height:80px" placeholder="这个身份从什么视角说话？"></textarea></div>
-        <div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn btn--accent" type="submit">创建身份</button></div>
+        <div class="field"><label>身份名称</label><input class="input" name="name" value="${editing ? SN.esc(identity.name) : ''}" placeholder="例如：边境测绘员" required></div>
+        <div class="field"><label>身份类型</label><select class="select" name="kind" ${editing ? 'disabled' : ''}>
+          <option value="virtual"${!editing || identity.kind === 'virtual' ? ' selected' : ''}>虚拟身份</option>
+          <option value="self"${editing && identity.kind === 'self' ? ' selected' : ''} ${hasSelf && (!editing || identity.kind !== 'self') ? 'disabled' : ''}>本尊身份</option>
+        </select><span class="hint">${editing ? '身份类型不可修改。' : hasSelf ? '每个账号只能有一个本尊身份，已存在时不可再建。' : '每个账号只能有一个本尊身份。'}</span></div>
+        <div class="field"><label>一句话介绍</label><textarea class="textarea" name="desc" style="min-height:80px" placeholder="这个身份从什么视角说话？">${editing ? SN.esc(identity.desc) : ''}</textarea></div>
+        <div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn btn--accent" type="submit">${editing ? '保存修改' : '创建身份'}</button></div>
       </form>`);
     const form = SN.qs('[data-identity-form]');
-    if (form) form.addEventListener('submit', (e) => { e.preventDefault(); SN.closeModal(); SN.toast('身份已创建，等待审核（演示）'); });
+    if (form) form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = (form.querySelector('[name="name"]').value || '').trim();
+      const desc = (form.querySelector('[name="desc"]').value || '').trim();
+      if (!name) { SN.toast('请填写身份名称'); return; }
+      if (editing) {
+        const oldName = identity.name;
+        identity.name = name;
+        identity.desc = desc;
+        if (oldName !== name) {
+          d.articles.forEach((a) => {
+            if (a.author.id === identity.id || (identity.kind === 'self' && a.author.name === oldName && a.author.id === identity.owner)) a.author.name = name;
+          });
+        }
+        SN.toast('身份信息已更新');
+      } else {
+        const kind = hasSelf ? 'virtual' : (form.querySelector('[name="kind"]').value || 'virtual');
+        const colors = ['c1', 'c2', 'c3', 'c4', 'c5'];
+        d.identities.push({
+          id: 'i' + Date.now(),
+          name,
+          kind,
+          owner: 'u10086',
+          role: kind === 'virtual' ? '虚拟身份' : '本尊',
+          desc,
+          works: 0,
+          since: '2026-12-20',
+          color: colors[d.identities.length % colors.length]
+        });
+        SN.toast('身份已创建');
+      }
+      SN.closeModal();
+      render();
+    });
+  }
+
+  function deleteIdentity(identity) {
+    SN.openModal(`<h2>删除身份「${SN.esc(identity.name)}」？</h2><p class="m-sub">删除后该身份不再是“可切换”，但已发表的文章仍保留在站内。${identity.works ? `该身份下有 ${identity.works} 篇作品，文章作者栏不会自动改名。` : ''}此操作不可撤销。</p>
+      <div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn btn--accent" type="button" data-confirm-delete>确认删除</button></div>`);
+    const confirm = SN.qs('[data-confirm-delete]');
+    if (confirm) confirm.addEventListener('click', () => {
+      d.identities = d.identities.filter((i) => i.id !== identity.id);
+      SN.closeModal();
+      render();
+      SN.toast('身份已删除');
+    });
   }
 })();

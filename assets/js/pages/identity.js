@@ -34,7 +34,7 @@
             </div>
           </div>
           <div class="id-actions">
-            ${owner ? `<a class="btn btn--ghost" href="profile.html?id=${encodeURIComponent(owner.id)}">${SN.icon('user')}所属用户</a>` : ''}
+            ${owner ? `<a class="btn btn--ghost" href="profile.html?id=${encodeURIComponent(owner.id)}" target="_blank" rel="noopener">${SN.icon('user')}所属用户</a>` : ''}
             <button class="btn" type="button" data-use-identity>使用此身份</button>
           </div>
         </div>
@@ -61,13 +61,13 @@
             </div>
             ${owner ? `<div class="panel">
               <h3 style="font-size:15px;margin-bottom:8px">所属用户</h3>
-              <a class="row" href="profile.html?id=${encodeURIComponent(owner.id)}" style="gap:10px">${SN.avatar(owner.name, owner.color, 'sm')}<div><strong style="font-size:12px">${SN.esc(owner.name)}</strong><div class="tiny muted">@${SN.esc(owner.handle || owner.id)} · ${SN.esc(owner.role || '作者')}</div></div></a>
+              <a class="row" href="profile.html?id=${encodeURIComponent(owner.id)}" target="_blank" rel="noopener" style="gap:10px">${SN.avatar(owner.name, owner.color, 'sm')}<div><strong style="font-size:12px">${SN.esc(owner.name)}</strong><div class="tiny muted">@${SN.esc(owner.handle || owner.id)} · ${SN.esc(owner.role || '作者')}</div></div></a>
               <p class="small muted" style="line-height:1.75;margin-top:10px">${SN.esc(owner.bio || '')}</p>
-              ${!isOwner(owner) ? `<a class="text-link" style="margin-top:10px" href="chat.html?user=${encodeURIComponent(owner.id)}">私信该用户 ${SN.icon('arrow')}</a>` : `<a class="text-link" style="margin-top:10px" href="identities.html">管理我的身份 ${SN.icon('arrow')}</a>`}
+              ${!isOwner(owner) ? `<a class="text-link" style="margin-top:10px" href="mailbox.html?section=dm&user=${encodeURIComponent(owner.id)}">私信该用户 ${SN.icon('arrow')}</a>` : `<a class="text-link" style="margin-top:10px" href="identities.html">管理我的身份 ${SN.icon('arrow')}</a>`}
             </div>` : ''}
             ${ownerIdentities.length ? `<div class="panel">
               <h3 style="font-size:15px;margin-bottom:8px">TA 的其他身份</h3>
-              ${ownerIdentities.slice(0, 4).map((i) => `<a class="row" href="identity.html?id=${i.id}" style="padding:7px 0;border-bottom:1px solid var(--rule);gap:8px">${SN.avatar(i.name, i.color, 'sm')}<span style="flex:1;font-size:11px">${SN.esc(i.name)}</span><span class="tiny dim">${i.kind === 'virtual' ? '虚拟' : '本尊'}</span></a>`).join('')}
+              ${ownerIdentities.slice(0, 4).map((i) => `<a class="row" href="identity.html?id=${i.id}" target="_blank" rel="noopener" style="padding:7px 0;border-bottom:1px solid var(--rule);gap:8px">${SN.avatar(i.name, i.color, 'sm')}<span style="flex:1;font-size:11px">${SN.esc(i.name)}</span><span class="tiny dim">${i.kind === 'virtual' ? '虚拟' : '本尊'}</span></a>`).join('')}
             </div>` : ''}
             <div class="quote-block"><p>“换一个身份说话，不是逃避责任，而是让另一种立场有机会被听见。”</p><cite>—— 身份管理说明</cite></div>
           </aside>

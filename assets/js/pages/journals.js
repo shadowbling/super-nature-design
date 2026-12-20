@@ -3,19 +3,24 @@
   const d = SN.data;
 
   window.SN_PAGE = function () {
-    const j = d.journals[0];
+    const call = d.currentCall;
     const main = document.getElementById('main');
     main.innerHTML = `
       <section class="page-head" style="padding-bottom:0;border-bottom:0">
         <div class="container">
           <div class="journal-hero">
-            <div>${SN.cover(j)}</div>
+            <div>${SN.callCover(call)}</div>
             <div>
-              <p class="eyebrow">QUARTERLY / 季刊</p>
-              <h1>${SN.esc(j.theme)}</h1>
-              <p class="lead">${SN.esc(j.intro)}</p>
-              <div class="jh-meta"><div><b>${SN.esc(j.issue)}</b><span>${SN.esc(j.season)}</span></div><div><b>${j.articles.length}</b><span>篇文章</span></div><div><b>${j.pages}</b><span>页</span></div><div><b>${SN.esc(j.editor)}</b><span>本期编辑</span></div></div>
-              <div class="row" style="margin-top:22px"><a class="btn" href="journal.html?id=${j.id}">阅读本期 ${SN.icon('arrow')}</a><a class="btn btn--ghost" href="publish.html">应征下一期</a></div>
+              <p class="eyebrow">QUARTERLY / 季刊 · 本期征稿</p>
+              <h1>${SN.esc(call.theme)}</h1>
+              <p class="lead">${SN.esc(call.intro)}</p>
+              <div class="jh-meta">
+                <div><b>${SN.esc(call.issue)}</b><span>${SN.esc(call.season)}</span></div>
+                <div><b>${SN.esc(call.editor)}</b><span>本期主编</span></div>
+                <div class="jh-deadline"><b>${SN.esc(call.deadline.replace(/-/g, '.'))}</b><span>截稿日期 · 剩余 ${call.daysLeft} 天</span></div>
+              </div>
+              <div class="jh-call-status"><span class="badge">征稿中</span><span>已接收 <b>${call.submitted}</b> 篇稿件审核中</span><span class="dot">·</span><span>尚未出刊</span></div>
+              <div class="row" style="margin-top:22px"><a class="btn" href="publish.html">投稿应征 ${SN.icon('arrow')}</a><a class="btn btn--ghost" href="#past">查看往期季刊</a></div>
             </div>
           </div>
         </div>
@@ -24,13 +29,13 @@
       <section class="section--tight">
         <div class="container">
           <div class="callout">
-            <div><p class="eyebrow" style="color:#c9a15c">CALL FOR PAPERS · 2027 春季刊</p><h3>「传承与误读」正在征稿</h3><p>我们寻找那些被后来者读错、传错、却因此长出新枝的设定。截止 2027.01.20；文章通过常规审核后自动进入季刊评审。</p></div>
+            <div><p class="eyebrow" style="color:#c9a15c">CALL FOR PAPERS · ${SN.esc(call.season)}</p><h3>「${SN.esc(call.theme)}」正在征稿</h3><p>已接收 ${call.submitted} 篇稿件，正在审核中。截稿日期 ${SN.esc(call.deadline)}；文章通过常规审核后自动进入本期季刊评审。</p></div>
             <div><a class="btn" href="publish.html">投稿应征</a></div>
           </div>
         </div>
       </section>
 
-      <section class="section--tight">
+      <section class="section--tight" id="past">
         <div class="container">
           <div class="section-head"><div><p class="eyebrow">PAST ISSUES</p><h2>往期季刊</h2></div><span class="small muted">每年四期 · 季末出刊</span></div>
           <div class="issue-grid">${d.journals.map((it) => SN.issueCard(it)).join('')}</div>

@@ -3,6 +3,11 @@
 
   window.SN_PAGE = function () {
     const main = document.getElementById('main');
+    const scoring = (() => {
+      const def = { k: 12.5, c: 15, gold: 8, warn: -5, lock: -8, min: 5 };
+      try { const saved = JSON.parse(localStorage.getItem('sn_scoring_cfg') || 'null'); return saved ? Object.assign(def, saved) : def; } catch (e) { return def; }
+    })();
+    const num = (n) => n < 0 ? '−' + Math.abs(n) : String(n);
     main.innerHTML = `
       <section class="container about-hero">
           <div><p class="eyebrow">ABOUT / 关于</p><h1>虚构世界，<br>也值得有文献。</h1><p class="lead">Super Nature 是一个虚构设定文献库。我们相信，文学作品与影视作品中的虚幻设定，同样有自己的设计理念、理论依据与引用脉络。这里不是一个“设定百科”，而是一套让设定可以被标注、被反驳、被继续写下去的基础设施。</p></div>
@@ -22,15 +27,15 @@
             <p>所有文章使用同一套评分公式。前台显示一位小数；判定精品、预警或锁定时，使用未四舍五入的原始数值。系统每 24 小时自动判定一次。</p>
             <div class="formula">
               <div class="big">Score = K × (U − D) / (U + D + C)</div>
-              <div class="defs">U：有效赞数　　D：有效踩数<br>K = 12.5（刻度系数）　　C = 15（平滑常数）</div>
+              <div class="defs">U：有效赞数　　D：有效踩数<br>K = ${scoring.k}（刻度系数）　　C = ${scoring.c}（平滑常数）</div>
             </div>
             <div class="thresholds">
-              <div class="threshold"><b>S &gt; 8 且有效票数 ≥ 5</b><span>精品 · 显示“精品”标识，进入设定池候选</span></div>
-              <div class="threshold"><b>−5 &lt; S &lt; 8</b><span>正常稿件 · 正常展示</span></div>
-              <div class="threshold"><b>S &lt; −5 且有效票数 ≥ 5</b><span>预警 · 通知作者，稿件保持可见，允许修改</span></div>
-              <div class="threshold"><b>S &lt; −8 且有效票数 ≥ 5</b><span>锁定 · 对普通用户不可见，72 小时修改窗口</span></div>
+              <div class="threshold"><b>S &gt; ${scoring.gold} 且有效票数 ≥ ${scoring.min}</b><span>精品 · 显示“精品”标识，进入设定池候选</span></div>
+              <div class="threshold"><b>${num(scoring.warn)} &lt; S &lt; ${scoring.gold}</b><span>正常稿件 · 正常展示</span></div>
+              <div class="threshold"><b>S &lt; ${num(scoring.warn)} 且有效票数 ≥ ${scoring.min}</b><span>预警 · 通知作者，稿件保持可见，允许修改</span></div>
+              <div class="threshold"><b>S &lt; ${num(scoring.lock)} 且有效票数 ≥ ${scoring.min}</b><span>锁定 · 对普通用户不可见，72 小时修改窗口</span></div>
             </div>
-            <p style="margin-top:14px">有效总票数少于 5 时，分数照常计算并显示，但不触发精品、预警、锁定中的任何一项，避免新稿被一两个早期票误伤。</p>
+            <p style="margin-top:14px">有效总票数少于 ${scoring.min} 时，分数照常计算并显示，但不触发精品、预警、锁定中的任何一项，避免新稿被一两个早期票误伤。</p>
             <p class="small muted" style="margin-top:10px">评分参数与阈值由管理员在后台维护；每次修改都会记录版本与操作人。</p>
           </section>
 

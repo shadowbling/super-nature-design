@@ -4,8 +4,8 @@
   const params = new URLSearchParams(location.search);
   const id = params.get('id') || 'a1';
   const article = SN.article(id) || d.articles[0];
-  let guest = params.get('guest') === '1';
-  const owner = params.get('owner') === '1';
+  let guest = params.get('guest') === '1' || !SN.auth.isLoggedIn();
+  const owner = params.get('owner') === '1' && SN.auth.isLoggedIn();
   let liked = false;
   let disliked = false;
   let saved = false;
@@ -27,7 +27,7 @@
     return `<div class="article-rel"><h4>${label}</h4>${ids.map((rid) => {
       const r = SN.article(rid);
       if (!r) return `<a class="relation-dead"><span class="mini-no">${SN.esc(rid)}</span><span>目标已消失</span></a>`;
-      return `<a href="${SN.articleHref(r)}"><span class="mini-no">${SN.esc(r.no)}</span><span>${SN.esc(r.title)}</span></a>`;
+      return `<a href="${SN.articleHref(r)}" target="_blank" rel="noopener"><span class="mini-no">${SN.esc(r.no)}</span><span>${SN.esc(r.title)}</span></a>`;
     }).join('')}</div>`;
   }
 
@@ -62,7 +62,7 @@
             ${article.subtitle ? `<p class="article-subtitle">${SN.esc(article.subtitle)}</p>` : ''}
             <div class="article-byline">
               ${SN.avatar(article.author.name, article.author.color, 'lg')}
-              <div class="who"><strong><a href="${SN.authorHref(article.author)}">${SN.esc(article.author.name)}</a></strong><span>${article.author.kind === 'virtual' ? '虚拟身份' : '本尊身份'} · ${SN.date(article.date)} 投稿</span></div>
+              <div class="who"><strong><a href="${SN.authorHref(article.author)}" target="_blank" rel="noopener">${SN.esc(article.author.name)}</a></strong><span>${article.author.kind === 'virtual' ? '虚拟身份' : '本尊身份'} · ${SN.date(article.date)} 投稿</span></div>
               <div class="meta"><span>${SN.num(article.views)} 阅读</span><span>${article.comments} 评论</span><span>${article.up} 赞 · ${article.down} 踩</span></div>
             </div>
 
@@ -124,7 +124,7 @@
           <div class="panel">
             <h4>作者</h4>
             <div class="row" style="gap:10px">${SN.avatar(article.author.name, article.author.color)}<div><strong style="font-size:11px">${SN.esc(article.author.name)}</strong><div class="tiny muted">${article.author.kind === 'virtual' ? '虚拟身份' : '本尊身份'}</div></div></div>
-            <a class="text-link" style="margin-top:10px" href="${SN.authorHref(article.author)}">${article.author.kind === 'virtual' ? '查看身份主页' : '查看作者主页'} ${SN.icon('arrow')}</a>
+            <a class="text-link" style="margin-top:10px" href="${SN.authorHref(article.author)}" target="_blank" rel="noopener">${article.author.kind === 'virtual' ? '查看身份主页' : '查看作者主页'} ${SN.icon('arrow')}</a>
           </div>
           ${owner ? '' : `<div class="notice">本文属于 ${z.key} 区。${z.key === 'A' ? 'A 区只接受本尊身份投稿，审核标准较严。' : z.key === 'D' ? '论战文章须与目标文章的作者身份类别一致。' : '如发现分区不符，可通过举报告知编辑。'}</div>`}
         </aside>

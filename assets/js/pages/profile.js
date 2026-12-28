@@ -1,11 +1,13 @@
-(function () {
+﻿(function () {
   const SN = window.SN;
   const d = SN.data;
   const params = new URLSearchParams(location.search);
   const meId = SN.auth.currentUserId();
   const targetId = params.get('id') || meId || 'u10086';
   const isSelf = !!meId && targetId === meId;
-  const user = SN.person(targetId) || d.users[targetId] || d.users[meId] || d.users.u10086;
+  let user = SN.person(targetId) || d.users[targetId] || d.users[meId] || d.users.u10086;
+  let accessFollowing = null;
+  let accessBlocked = null;
 
   const themes = ['forest', 'vermilion', 'indigo', 'gold', 'violet'];
   const patterns = ['grid', 'ridge', 'stars'];
@@ -46,10 +48,32 @@
     return [[user.role || '作者', user.role && user.role.includes('管理员') ? 'gold' : 'pine'], ['2024 入驻', '']];
   }
 
-  window.SN_PAGE = function () {
+  window.SN_PAGE = async function () {
     if (isSelf && !SN.auth.isLoggedIn()) { document.getElementById('main').innerHTML = SN.auth.gate('登录后查看个人主页', '个人主页包含你的资料、身份、收藏与私信入口，登录后即可查看。'); return; }
+    if (SN.apiMode) {
+      try {
+        const res = await SN.api.get('/api/users/' + encodeURIComponent(targetId));
+        if (res.user) user = res.user;
+        accessFollowing = !!res.following;
+        accessBlocked = !!res.blocked;
+      } catch (error) {
+        renderAccessError(error);
+        return;
+      }
+    }
     render();
   };
+
+  function renderAccessError(error) {
+    const code = error && error.code;
+    const title = code === 'user_not_found' ? '用户不存在' : (code === 'network_error' ? '无法加载主页' : '无法查看该主页');
+    const desc = code === 'private_profile'
+      ? '因为隐私设置，无法查看该主页。'
+      : code === 'blocked_profile'
+        ? '因为隐私设置，无法查看该主页。'
+        : (error && error.message) || '请稍后重试。';
+    document.getElementById('main').innerHTML = `<section class="page-head"><div class="container"><div class="auth-gate"><div class="auth-gate__mark">SN</div><p class="eyebrow">PRIVATE / 隐私设置</p><h1>${SN.esc(title)}</h1><p>${SN.esc(desc)}</p><div class="row" style="justify-content:center;margin-top:18px"><a class="btn btn--accent" href="index.html">返回首页</a><a class="btn btn--ghost" href="library.html">浏览文献库</a></div></div></div></section>`;
+  }
 
   function render() {
     const works = worksFor(user);
@@ -59,8 +83,8 @@
     const followers = user.followers || 0;
     const following = user.following || 0;
     const likes = works.reduce((s, a) => s + (SN.store ? SN.store.stats(a).up : a.up), 0);
-    const isFollowing = !isSelf && SN.store ? SN.store.isFollowing(user.id) : false;
-    const isBlocked = !isSelf && SN.store ? SN.store.isBlocked(user.id) : false;
+    const isFollowing = !isSelf && (accessFollowing != null ? accessFollowing : (SN.store ? SN.store.isFollowing(user.id) : false));
+    const isBlocked = !isSelf && (accessBlocked != null ? accessBlocked : (SN.store ? SN.store.isBlocked(user.id) : false));
 
     const activity = [
       { text: '发表了《' + (works[0] ? works[0].title.slice(0, 16) + '…' : '新文章') + '》', time: '2 小时前', href: works[0] ? SN.articleHref(works[0]) : '#profile-body' },
@@ -135,6 +159,7 @@
     SN.qsa('[data-follow]').forEach((b) => b.addEventListener('click', () => {
       if (!SN.auth.isLoggedIn()) { SN.openLogin('login'); return; }
       const next = SN.store ? SN.store.toggleFollow(user.id) : !b.classList.contains('is-on');
+      accessFollowing = next;
       b.textContent = next ? '已关注' : '关注';
       b.classList.toggle('is-on', next);
       SN.toast(next ? '已关注，已加入关注列表' : '已取消关注');
@@ -142,6 +167,7 @@
     SN.qsa('[data-block]').forEach((b) => b.addEventListener('click', () => {
       SN.openBlockModal(user.name, () => {
         if (SN.store) SN.store.toggleBlock(user.id);
+        accessBlocked = true;
         b.textContent = '已拉黑';
         b.disabled = true;
         SN.toast('已拉黑 ' + user.name);

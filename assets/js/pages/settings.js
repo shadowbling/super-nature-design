@@ -1,4 +1,4 @@
-(function () {
+﻿(function () {
   const SN = window.SN;
 
   function openAppealModal() {
@@ -72,7 +72,7 @@
             <div class="stack" style="gap:14px">
               <label class="check"><input type="checkbox" id="set-public-profile" ${privacy.hide_profile ? '' : 'checked'}>公开个人主页（所有人可见你的文章与身份）</label>
               <label class="check"><input type="checkbox" id="set-public-favorites" ${privacy.show_favorites === false ? '' : 'checked'}>公开收藏夹（关闭后仅自己可见）</label>
-              <label class="check"><input type="checkbox" id="set-public-following" ${privacy.show_following === false ? '' : 'checked'}>公开订阅 / 关注列表</label>
+              <label class="check"><input type="checkbox" id="set-public-following" ${privacy.show_following === false ? '' : 'checked'}>公开订阅 / 关注列表（关闭后他人无法查看你关注的人）</label>
               <label class="check"><input type="checkbox" checked>记录浏览历史（保留 90 天，可随时清空）</label>
               <label class="check"><input type="checkbox" checked>允许其他用户给我发私信</label>
               <label class="check"><input type="checkbox">在作者栏显示“最近活跃”状态</label>
@@ -172,3 +172,4 @@
     }));
   };
 })();
+

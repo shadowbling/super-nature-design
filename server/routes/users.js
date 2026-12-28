@@ -1,4 +1,4 @@
-'use strict';
+﻿'use strict';
 
 const crypto = require('node:crypto');
 const { db, nowIso, randomId } = require('../db');
@@ -27,6 +27,24 @@ function ownIdentity(userId, identityId) {
   if (row.owner_id !== userId) throw new AppError(403, 'forbidden', '不能操作其他用户的身份');
   return row;
 }
+function assertProfileListAccess(targetId, viewer) {
+  const snap = buildSnapshot(viewer);
+  const target = snap.users[targetId];
+  if (!target) throw new AppError(404, 'user_not_found', '用户不存在');
+  const targetRow = db.prepare('SELECT privacy_json FROM users WHERE id=?').get(targetId);
+  const privacy = parseJson(targetRow && targetRow.privacy_json, {});
+  const self = !!viewer && viewer.id === targetId;
+  if (!self) {
+    if (viewer) {
+      const blockedByTarget = db.prepare('SELECT 1 FROM blocks WHERE user_id=? AND blocked_user_id=?').get(targetId, viewer.id);
+      const targetBlocked = db.prepare('SELECT 1 FROM blocks WHERE user_id=? AND blocked_user_id=?').get(viewer.id, targetId);
+      if (blockedByTarget || targetBlocked) throw new AppError(403, 'blocked_profile', '因为隐私设置，无法查看该主页');
+    }
+    if (privacy.hide_profile) throw new AppError(403, 'private_profile', '该主页已设置为私密');
+  }
+  return { snap, target, privacy, self };
+}
+
 function identityJson(row) {
   return {
     id: row.id, name: row.name, kind: row.kind, owner: row.owner_id,
@@ -179,7 +197,7 @@ function register(router) {
     if (viewer && viewer.id !== user.id) {
       const blockedByTarget = db.prepare('SELECT 1 FROM blocks WHERE user_id=? AND blocked_user_id=?').get(user.id, viewer.id);
       const targetBlocked = db.prepare('SELECT 1 FROM blocks WHERE user_id=? AND blocked_user_id=?').get(viewer.id, user.id);
-      if (blockedByTarget || targetBlocked) throw new AppError(403, 'blocked_profile', '由于拉黑设置，无法查看该主页');
+      if (blockedByTarget || targetBlocked) throw new AppError(403, 'blocked_profile', '因为隐私设置，无法查看该主页');
       if (privacy.hide_profile) throw new AppError(403, 'private_profile', '该主页已设置为私密');
     }
     const identities = snap.identities.filter((i) => i.owner === user.id);
@@ -202,20 +220,25 @@ function register(router) {
 
   router.add('GET', '/api/users/:id/followers', async (ctx) => {
     const viewer = currentUser(ctx.req);
-    const snap = buildSnapshot(viewer);
-    const target = snap.users[ctx.params.id];
-    if (!target) throw new AppError(404, 'user_not_found', '用户不存在');
-    const rows = db.prepare('SELECT follower_id FROM follows WHERE followee_id=?').all(ctx.params.id);
-    return sendJson(ctx.res, 200, { users: rows.map((r) => snap.users[r.follower_id]).filter(Boolean) });
+    const { snap } = assertProfileListAccess(ctx.params.id, viewer);
+    const rows = db.prepare('SELECT follower_id, created_at FROM follows WHERE followee_id=? ORDER BY created_at DESC').all(ctx.params.id);
+    return sendJson(ctx.res, 200, {
+      users: rows.map((r) => snap.users[r.follower_id]).filter(Boolean),
+      count: rows.length
+    });
   });
 
   router.add('GET', '/api/users/:id/following', async (ctx) => {
     const viewer = currentUser(ctx.req);
-    const snap = buildSnapshot(viewer);
-    const target = snap.users[ctx.params.id];
-    if (!target) throw new AppError(404, 'user_not_found', '用户不存在');
-    const rows = db.prepare('SELECT followee_id FROM follows WHERE follower_id=?').all(ctx.params.id);
-    return sendJson(ctx.res, 200, { users: rows.map((r) => snap.users[r.followee_id]).filter(Boolean) });
+    const { snap, privacy, self } = assertProfileListAccess(ctx.params.id, viewer);
+    if (!self && privacy.show_following === false) {
+      throw new AppError(403, 'private_following', '该用户没有公开关注列表');
+    }
+    const rows = db.prepare('SELECT followee_id, created_at FROM follows WHERE follower_id=? ORDER BY created_at DESC').all(ctx.params.id);
+    return sendJson(ctx.res, 200, {
+      users: rows.map((r) => snap.users[r.followee_id]).filter(Boolean),
+      count: rows.length
+    });
   });
 }
 

@@ -14,6 +14,7 @@ const {
   normalizeEmail, requireValidEmail, issueCode, checkCode, consumeCode, invalidateCode,
   sendVerificationCodeEmail, CODE_TTL_MINUTES, RESEND_SECONDS
 } = require('../verification');
+const { sendKeyEmail } = require('../notify-email');
 const { buildSnapshot, parseJson } = require('../domain');
 
 function uniqueUserField(field, value, exceptId) {
@@ -142,12 +143,29 @@ function register(router) {
     const record = checkCode({ purpose: 'verify_email', email: target, code });
     if (record.user_id !== user.id) throw new AppError(422, 'code_invalid', '验证码无效或已过期，请重新获取');
     uniqueUserField('email', target, user.id);
+    const previousEmail = user.email ? normalizeEmail(user.email) : '';
+    const hadVerifiedPrevious = !!(user.email_verified_at && previousEmail && previousEmail !== target);
     const now = nowIso();
     transaction(() => {
       uniqueUserField('email', target, user.id);
       consumeCode(record);
       db.prepare('UPDATE users SET email=?, email_verified_at=?, updated_at=? WHERE id=?').run(target, now, now, user.id);
     });
+    const action = hadVerifiedPrevious
+      ? `安全邮箱已更换为 ${target}，并已完成验证。`
+      : previousEmail && previousEmail === target
+        ? '安全邮箱已完成验证。'
+        : '安全邮箱已绑定并完成验证。';
+    void sendKeyEmail(user.id, 'security', { action }, { subject: 'Super Nature 账号安全提醒：安全邮箱已更新' });
+    if (hadVerifiedPrevious) {
+      void sendKeyEmail(user.id, 'security', {
+        action: `账号安全邮箱已更换为 ${target}，原安全邮箱不再用于接收账号通知。`
+      }, {
+        to: previousEmail,
+        recipientVerified: true,
+        subject: 'Super Nature 账号安全提醒：安全邮箱已更换'
+      });
+    }
     return sendJson(ctx.res, 200, { ok: true, email: target, emailVerifiedAt: now });
   });
 
@@ -183,6 +201,9 @@ function register(router) {
       db.prepare('UPDATE users SET password_hash=?, updated_at=? WHERE id=?').run(hashPassword(newPassword), now, user.id);
       db.prepare('DELETE FROM user_sessions WHERE user_id=?').run(user.id);
     });
+    void sendKeyEmail(user.id, 'security', {
+      action: '登录密码已通过邮箱验证码重置，所有旧登录会话已失效。'
+    }, { subject: 'Super Nature 账号安全提醒：密码已重置' });
     return sendJson(ctx.res, 200, { ok: true, message: '密码已重置，请使用新密码登录。' });
   });
 
@@ -242,6 +263,9 @@ function register(router) {
     db.prepare('UPDATE users SET password_hash=?, updated_at=? WHERE id=?').run(hashPassword(newPassword), now, user.id);
     const currentHash = token ? hashToken(token) : null;
     if (currentHash) db.prepare('DELETE FROM user_sessions WHERE user_id=? AND token_hash<>?').run(user.id, currentHash);
+    void sendKeyEmail(user.id, 'security', {
+      action: '登录密码已修改，其他设备的登录会话已退出。'
+    }, { subject: 'Super Nature 账号安全提醒：密码已修改' });
     return sendJson(ctx.res, 200, { ok: true });
   });
 

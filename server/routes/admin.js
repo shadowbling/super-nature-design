@@ -7,6 +7,7 @@ const { requireAdmin, requirePermission, adminPermissions, hashPassword, verifyP
 const { buildSnapshot, currentRule, qualityFor, fmtDate, fmtDateTime, relativeTime, parseJson, articleUiStatus } = require('../domain');
 const { adminJson } = require('./auth');
 const moderation = require('../moderation');
+const { sendKeyEmail } = require('../notify-email');
 const { getBlockJournalEffect, setBlockJournalEffect } = require('../blocking');
 
 const ADMIN_PERMISSION_CATALOG = [
@@ -126,6 +127,30 @@ function notifySanction(userId, sanction, reason) {
     notify(userId, '社区', '你的一个身份已被冻结', `原因：${sanction.reason}。冻结期间该身份不能发布文章与评论。`, 'identities.html');
   }
 }
+function sanctionEmailData(sanction, reason) {
+  const sanctionReason = reason || sanction.reason || '';
+  if (sanction.type === 'warn') {
+    return { action: '社区警告', detail: sanctionReason || '请遵守社区规则。' };
+  }
+  if (sanction.type === 'mute') {
+    const until = sanction.permanent ? '永久' : (sanction.end_at ? fmtDateTime(sanction.end_at) : '未设定');
+    return { action: '账号限流', detail: `结束时间：${until}。原因：${sanction.reason || sanctionReason}` };
+  }
+  if (sanction.type === 'ban') {
+    return { action: '账号封禁', detail: `原因：${sanction.reason || sanctionReason}。${sanction.permanent ? '本次封禁为永久封禁。' : '结束时间：' + fmtDateTime(sanction.end_at)}` };
+  }
+  if (sanction.type === 'freeze_identity') {
+    return { action: '身份冻结', detail: `原因：${sanction.reason || sanctionReason}。冻结期间该身份不能发布文章与评论。` };
+  }
+  return { action: '社区管理措施', detail: sanctionReason };
+}
+
+function sendSanctionEmail(userId, sanction, reason) {
+  if (!userId) return;
+  const data = sanctionEmailData(sanction, reason);
+  void sendKeyEmail(userId, 'moderation', data);
+}
+
 function warningSuffix(note) { return note ? '：' + note : ''; }
 
 function parseDateInput(value) {
@@ -870,6 +895,17 @@ function register(router) {
       addAudit(admin, action === 'approve' ? '审核通过' : action === 'reject' ? '审核打回' : '建议降区', 'article', row.id, row.title, before,
         { status: nextStatus, zone: nextZone, quality: nextQuality, reason }, reason, ctx.req);
     });
+    const reviewOwner = db.prepare('SELECT i.owner_id FROM identities i WHERE i.id=?').get(row.author_identity_id);
+    const reviewResult = action === 'approve'
+      ? `通过审核，已在 ${nextZone} 区发布`
+      : action === 'reject'
+        ? '未通过，需要修改后重新投稿'
+        : '建议从 A 区降至 B 区，请修改说明后重新送审';
+    void sendKeyEmail(reviewOwner?.owner_id, 'review', {
+      articleTitle: row.title,
+      result: reviewResult,
+      detail: reason || '未填写补充说明'
+    });
     return sendJson(ctx.res, 200, { ok: true, articleId: row.id, status: nextStatus, zone: nextZone, quality: nextQuality });
   });
 
@@ -907,17 +943,24 @@ function register(router) {
     }
     const before = { status: report.status, resolution: report.resolution };
     let info = { affected: false };
+    const moderationEmails = [];
     transaction(() => {
       if (['delete','hide'].includes(action)) {
         info = moderation.applyContentAction(report.target_type, report.target_id, action, { note });
         if (info.affected && info.targetUserId) {
           notify(info.targetUserId, '社区', action === 'delete' ? '你的内容已被删除' : '你的内容已被隐藏',
             `原因：${note || '管理员根据社区规则处置'}`, 'settings.html');
+          moderationEmails.push({
+            userId: info.targetUserId,
+            action: action === 'delete' ? '内容已被删除' : '内容已被隐藏',
+            detail: `原因：${note || '管理员根据社区规则处置'}`
+          });
         }
       }
       if (action === 'warn') {
         const sanction = issueSanction(admin, targetUser, { type: 'warn', reason: note || '举报处理警告' });
         notifySanction(targetUser, sanction, note);
+        moderationEmails.push({ userId: targetUser, sanction, reason: note });
       }
       if (['mute_1d','mute_7d','mute_permanent'].includes(action)) {
         const permanent = action === 'mute_permanent';
@@ -927,6 +970,7 @@ function register(router) {
           endAt: permanent ? null : new Date(Date.now() + days * 86400000).toISOString(), permanent
         });
         notifySanction(targetUser, sanction, note);
+        moderationEmails.push({ userId: targetUser, sanction, reason: note });
       }
       const nextStatus = action === 'dismiss' ? 'dismissed' : 'resolved';
       db.prepare(`UPDATE reports SET status=?, resolution=?, handled_by_admin_id=?, resolved_at=?, updated_at=? WHERE id=?`)
@@ -934,6 +978,14 @@ function register(router) {
       notify(report.reporter_user_id, '举报', '你的举报工单已处理', `处理结果：${resolution}`, 'settings.html');
       addAudit(admin, '举报处理：' + label, 'report', report.id, report.target_label_snapshot || report.target_id, before,
         { status: nextStatus, resolution, affected: !!info.affected }, note, ctx.req);
+    });
+    for (const item of moderationEmails) {
+      if (item.sanction) sendSanctionEmail(item.userId, item.sanction, item.reason);
+      else void sendKeyEmail(item.userId, 'moderation', { action: item.action, detail: item.detail });
+    }
+    void sendKeyEmail(report.reporter_user_id, 'report', {
+      target: report.target_label_snapshot || report.target_id,
+      result: resolution
     });
     return sendJson(ctx.res, 200, { ok: true, status: action === 'dismiss' ? 'dismissed' : 'resolved', action, resolution, affected: !!info.affected });
   });
@@ -982,6 +1034,10 @@ function register(router) {
       addAudit(admin, '申诉复核：' + label, 'appeal', appeal.id, appeal.target_label_snapshot || appeal.target_id, before,
         { status: action === 'accept' ? 'accepted' : 'dismissed', resolution, restored }, note, ctx.req);
     });
+    void sendKeyEmail(appeal.user_id, 'appeal', {
+      target: appeal.target_label_snapshot || appeal.target_id,
+      result: resolution
+    });
     return sendJson(ctx.res, 200, { ok: true, status: action === 'accept' ? 'accepted' : 'dismissed', action, resolution, restored });
   });
 
@@ -1001,6 +1057,9 @@ function register(router) {
     }
     addAudit(admin, '强制用户下线', 'user', target.id, target.nickname, null, { userSessions, adminSessions }, reason || '管理员强制下线', ctx.req);
     notify(target.id, '系统', '账号已被管理员强制下线', '管理员已终止你当前的所有登录会话，请重新登录。', 'settings.html#security');
+    void sendKeyEmail(target.id, 'security', {
+      action: '管理员已终止你当前的所有登录会话，请重新登录。'
+    }, { subject: 'Super Nature 账号安全提醒：已被强制下线' });
     return sendJson(ctx.res, 200, { ok: true, userSessions, adminSessions });
   });
 
@@ -1022,6 +1081,8 @@ function register(router) {
     if ((target.email || null) === email && (target.phone || null) === phone) throw new AppError(422, 'no_change', '绑定信息没有变化');
     const emailChanged = (target.email || null) !== email;
     const phoneChanged = (target.phone || null) !== phone;
+    const previousEmail = target.email || null;
+    const previousEmailVerified = !!(previousEmail && target.email_verified_at);
     const now = nowIso();
     db.prepare(`UPDATE users SET email=?, phone=?, email_verified_at=?, phone_verified_at=?, updated_at=? WHERE id=?`).run(
       email, phone, emailChanged ? null : target.email_verified_at, phoneChanged ? null : target.phone_verified_at, now, target.id
@@ -1029,6 +1090,18 @@ function register(router) {
     addAudit(admin, '修改用户绑定邮箱/手机', 'user', target.id, target.nickname,
       { email: target.email || null, phone: target.phone || null }, { email, phone }, reason, ctx.req);
     notify(target.id, '系统', '账号绑定信息已由管理员修改', '管理员更新了你的安全邮箱或手机号；新绑定信息需重新验证后才能用于账号恢复。', 'settings.html#security');
+    if (emailChanged && previousEmailVerified) {
+      const action = `管理员已将你的账号安全邮箱修改为 ${email || '（未设置）'}${phoneChanged ? '，并修改了安全手机' : ''}。修改后的绑定信息需重新验证后才能用于账号恢复。`;
+      void sendKeyEmail(target.id, 'security', { action }, {
+        to: previousEmail,
+        recipientVerified: true,
+        subject: 'Super Nature 账号安全提醒：安全邮箱已变更'
+      });
+    } else if (!emailChanged && phoneChanged && target.email_verified_at) {
+      void sendKeyEmail(target.id, 'security', {
+        action: `管理员已将你的账号安全手机修改为 ${phone || '（未设置）'}。新手机需重新验证后才能用于账号恢复。`
+      }, { subject: 'Super Nature 账号安全提醒：安全手机已变更' });
+    }
     return sendJson(ctx.res, 200, { ok: true, user: { id: target.id, email, phone, emailVerifiedAt: emailChanged ? null : target.email_verified_at, phoneVerifiedAt: phoneChanged ? null : target.phone_verified_at } });
   });
 
@@ -1050,6 +1123,9 @@ function register(router) {
       { abnormal: previous }, { abnormal: settings.abnormal }, reason || '管理员操作', ctx.req);
     notify(target.id, '系统', abnormal ? '账号已被标记为异常' : '异常账号标记已取消',
       abnormal ? `管理员将你的账号标记为异常，原因：${reason}` : '管理员已取消你账号上的异常标记。', 'settings.html');
+    void sendKeyEmail(target.id, 'security', {
+      action: abnormal ? `管理员已将你的账号标记为异常，原因：${reason}` : '管理员已取消你的账号异常标记。'
+    }, { subject: abnormal ? 'Super Nature 账号安全提醒：账号状态异常' : 'Super Nature 账号安全提醒：异常标记已取消' });
     return sendJson(ctx.res, 200, { ok: true, abnormal: settings.abnormal });
   });
 
@@ -1073,6 +1149,9 @@ function register(router) {
       throw new AppError(422, 'source_sanctions', '源账号存在生效中的处罚，请先撤销或等待到期后再合并');
     }
     const summary = mergeDuplicateAccounts(admin, source, target, reason, ctx);
+    void sendKeyEmail(target.id, 'security', {
+      action: '管理员已将另一个账号合并进你的账号，原有身份、文章、收藏与互动数据已转入。'
+    }, { subject: 'Super Nature 账号安全提醒：账号已合并' });
     return sendJson(ctx.res, 200, { ok: true, sourceId: source.id, targetId: target.id, summary });
   });
 
@@ -1109,6 +1188,7 @@ function register(router) {
         'user', target.id, target.nickname, before, { type, permanent, endAt, reason }, reason, ctx.req);
       return s;
     });
+    sendSanctionEmail(target.id, sanction, reason);
     const fresh = db.prepare('SELECT status FROM users WHERE id=?').get(target.id);
     return sendJson(ctx.res, 201, { ok: true, sanctionId: sanction.id, userId: target.id, status: fresh.status, sanction });
   });
@@ -1128,6 +1208,10 @@ function register(router) {
       addAudit(admin, '撤销处罚', 'user', sanction.user_id, sanction.user_id, { sanctionId: sanction.id, status: sanction.status },
         { sanctionId: sanction.id, status: s.status, userStatus: user?.status }, note, ctx.req);
       return s;
+    });
+    void sendKeyEmail(sanction.user_id, 'moderation', {
+      action: '社区处罚已撤销',
+      detail: note ? `撤销说明：${note}` : '相关处罚已撤销。'
     });
     return sendJson(ctx.res, 200, { ok: true, sanctionId: result.id, userId: result.user_id });
   });
@@ -1479,6 +1563,12 @@ function register(router) {
         addAudit(admin, '季刊收录', 'journal_submission', sub.id, sub.article_title, { status: sub.status },
           { status: 'accepted', journalId: journal.id, position }, note, ctx.req);
       });
+      void sendKeyEmail(sub.submitted_by_user_id || sub.owner_user_id, 'journal', {
+        articleTitle: sub.article_title,
+        journalName: journal.theme,
+        result: `${journal.season} 编辑部已收录进本期目录`,
+        note: note || '无'
+      });
       return sendJson(ctx.res, 200, { ok: true, status: 'accepted', articleId: sub.article_id, journalId: journal.id });
     }
     transaction(() => {
@@ -1486,6 +1576,12 @@ function register(router) {
         .run(admin.id, now, note || null, now, sub.id);
       notify(sub.submitted_by_user_id || sub.owner_user_id, '季刊', `《${sub.article_title}》本期未入选`, `${journal.season} 编辑部本期未收录这篇文章。${note ? '审稿意见：' + note : ''}`, 'journals.html');
       addAudit(admin, '季刊退稿', 'journal_submission', sub.id, sub.article_title, { status: sub.status }, { status: 'rejected', journalId: journal.id }, note, ctx.req);
+    });
+    void sendKeyEmail(sub.submitted_by_user_id || sub.owner_user_id, 'journal', {
+      articleTitle: sub.article_title,
+      journalName: journal.theme,
+      result: `${journal.season} 编辑部本期未收录`,
+      note: note || '无'
     });
     return sendJson(ctx.res, 200, { ok: true, status: 'rejected', articleId: sub.article_id, journalId: journal.id });
   });
@@ -1525,6 +1621,12 @@ function register(router) {
       addAudit(admin, '手动加入季刊目录', 'journal_article', `${journal.id}:${article.id}`, article.title, { journalId: journal.id },
         { accepted: true, position }, '编辑手动收录', ctx.req);
     });
+    void sendKeyEmail(article.owner_id, 'journal', {
+      articleTitle: article.title,
+      journalName: journal.theme,
+      result: `${journal.season} 编辑部已将文章加入本期目录（编辑手动收录）`,
+      note: '无'
+    });
     return sendJson(ctx.res, 201, { ok: true, journalId: journal.id, articleId: article.id });
   });
 
@@ -1552,6 +1654,14 @@ function register(router) {
       addAudit(admin, '移除季刊目录文章', 'journal_article', `${journal.id}:${ctx.params.articleId}`, article?.title || ctx.params.articleId,
         { journalId: journal.id, accepted: true }, { accepted: false }, '目录调整', ctx.req);
     });
+    if (article?.owner_id) {
+      void sendKeyEmail(article.owner_id, 'journal', {
+        articleTitle: article.title,
+        journalName: journal.theme,
+        result: '已从本期目录移除',
+        note: `${journal.season} 的目录已更新。`
+      });
+    }
     return sendJson(ctx.res, 200, { ok: true, journalId: journal.id, articleId: ctx.params.articleId });
   });
 

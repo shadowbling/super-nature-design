@@ -28,7 +28,12 @@ function readConfig() {
       replyTo: env.SN_EMAIL_REPLY_TO || '',
       templates: {
         verification: env.SN_EMAIL_TEMPLATE_VERIFICATION ? Number(env.SN_EMAIL_TEMPLATE_VERIFICATION) : null,
-        notification: env.SN_EMAIL_TEMPLATE_NOTIFICATION ? Number(env.SN_EMAIL_TEMPLATE_NOTIFICATION) : null
+        security: env.SN_EMAIL_TEMPLATE_SECURITY ? Number(env.SN_EMAIL_TEMPLATE_SECURITY) : null,
+        review: env.SN_EMAIL_TEMPLATE_REVIEW ? Number(env.SN_EMAIL_TEMPLATE_REVIEW) : null,
+        report: env.SN_EMAIL_TEMPLATE_REPORT ? Number(env.SN_EMAIL_TEMPLATE_REPORT) : null,
+        appeal: env.SN_EMAIL_TEMPLATE_APPEAL ? Number(env.SN_EMAIL_TEMPLATE_APPEAL) : null,
+        moderation: env.SN_EMAIL_TEMPLATE_MODERATION ? Number(env.SN_EMAIL_TEMPLATE_MODERATION) : null,
+        journal: env.SN_EMAIL_TEMPLATE_JOURNAL ? Number(env.SN_EMAIL_TEMPLATE_JOURNAL) : null
       }
     };
     cachedAt = Date.now();

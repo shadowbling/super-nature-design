@@ -64,11 +64,12 @@
           <section class="settings-section" id="security">
             <h2>安全</h2><p class="sub">账号安全与登录设备。</p>
             <div class="form-grid">
-              <div class="field"><label>当前密码</label><input class="input" type="password" placeholder="••••••••"></div>
-              <div class="field"><label>新密码</label><input class="input" type="password" placeholder="至少 8 位"></div>
+              <div class="field"><label>当前密码</label><input class="input" id="set-current-password" type="password" autocomplete="current-password" placeholder="••••••••"></div>
+              <div class="field"><label>新密码</label><input class="input" id="set-new-password" type="password" autocomplete="new-password" placeholder="至少 8 位"></div>
             </div>
-            <div class="data-list" style="margin-top:14px"><div class="data-row"><dt>当前设备</dt><dd>Windows · Chrome · 上海（本次登录）</dd></div><div class="data-row"><dt>其他设备</dt><dd>iPhone · Safari · 3 天前</dd></div></div>
-            <div class="row" style="margin-top:12px"><button class="btn btn--ghost btn--sm">退出其他设备</button><button class="btn btn--ghost btn--sm">开启两步验证</button></div>
+            <div class="row" style="margin-top:12px"><button class="btn btn--ghost btn--sm" type="button" data-change-password>更新密码并退出其他设备</button></div>
+            <div class="data-list" style="margin-top:14px"><div class="data-row"><dt>当前设备</dt><dd>执行修改后，本设备保持登录，其他设备会话失效。</dd></div></div>
+            <div class="row" style="margin-top:12px"><button class="btn btn--ghost btn--sm" type="button">开启两步验证</button></div>
           </section>
 
           <section class="settings-section" id="data">
@@ -86,6 +87,23 @@
       if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
       SN.qsa('.settings-nav a').forEach((x) => x.classList.remove('is-active'));
       a.classList.add('is-active');
+    }));
+    SN.qsa('[data-change-password]').forEach((b) => b.addEventListener('click', async () => {
+      if (!SN.apiMode) { SN.toast('密码修改需要连接后端'); return; }
+      const currentPassword = document.getElementById('set-current-password')?.value || '';
+      const newPassword = document.getElementById('set-new-password')?.value || '';
+      if (!currentPassword || !newPassword) { SN.toast('请填写当前密码和新密码'); return; }
+      if (newPassword.length < 8) { SN.toast('新密码至少需要 8 位'); return; }
+      b.disabled = true;
+      try {
+        await SN.api.post('/api/auth/password', { currentPassword, newPassword });
+        const current = document.getElementById('set-current-password');
+        const next = document.getElementById('set-new-password');
+        if (current) current.value = '';
+        if (next) next.value = '';
+        SN.toast('密码已更新，其他设备已退出登录');
+      } catch (error) { SN.toast(error.message || '密码修改失败'); }
+      finally { b.disabled = false; }
     }));
     SN.qsa('[data-save]').forEach((b) => b.addEventListener('click', async () => {
       if (!SN.apiMode) { SN.toast('设置已保存（演示）'); return; }

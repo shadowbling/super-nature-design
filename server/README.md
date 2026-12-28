@@ -32,6 +32,7 @@ node server/index.js
 - `GET /api/health` 健康检查
 - `GET /api/bootstrap` 前台启动数据（访客只返回已发布文章；登录后返回自己的待审核稿件；访客文章正文只返回前两段）
 - `POST /api/auth/register` / `POST /api/auth/login` / `POST /api/auth/logout` / `GET /api/auth/me`
+- `POST /api/auth/password` 修改自己的密码并退出其他设备会话
 - `PATCH /api/me` 修改昵称、简介、展示称号、隐私设置，并同步本尊身份
 - `POST /api/me/identities`、`PATCH /api/identities/:id`、`DELETE /api/identities/:id`
 - `POST /api/users/:id/follow` / `DELETE`、`POST /api/users/:id/block` / `DELETE`

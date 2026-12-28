@@ -108,6 +108,27 @@ function register(router) {
     return sendJson(ctx.res, 200, { user: buildSnapshot(user).auth.user });
   });
 
+  router.add('POST', '/api/auth/password', async (ctx) => {
+    const token = sessionToken(ctx.req, USER_COOKIE);
+    const user = currentUser(ctx.req);
+    if (!user) throw new AppError(401, 'unauthorized', '请先登录');
+    const body = await readJsonBody(ctx.req);
+    const currentPassword = requireString(body.currentPassword, '当前密码', 1, 128);
+    const newPassword = requireString(body.newPassword, '新密码', 8, 128);
+    if (body.confirmPassword != null && String(body.confirmPassword) !== String(newPassword)) {
+      throw new AppError(422, 'password_mismatch', '两次输入的新密码不一致');
+    }
+    if (!verifyPassword(currentPassword, user.password_hash)) {
+      throw new AppError(403, 'wrong_password', '当前密码不正确');
+    }
+    if (currentPassword === newPassword) throw new AppError(422, 'same_password', '新密码不能与当前密码相同');
+    const now = nowIso();
+    db.prepare('UPDATE users SET password_hash=?, updated_at=? WHERE id=?').run(hashPassword(newPassword), now, user.id);
+    const currentHash = token ? hashToken(token) : null;
+    if (currentHash) db.prepare('DELETE FROM user_sessions WHERE user_id=? AND token_hash<>?').run(user.id, currentHash);
+    return sendJson(ctx.res, 200, { ok: true });
+  });
+
   router.add('POST', '/api/admin/auth/login', async (ctx) => {
     const body = await readJsonBody(ctx.req);
     const username = requireString(body.username || body.account, '管理员账号', 1, 120);

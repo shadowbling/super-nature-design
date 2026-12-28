@@ -1,4 +1,4 @@
-﻿# Super Nature · 设计原型 v3
+﻿# Super Nature · 虚构设定文献库
 
 虚构设定文献库。第三版按照 2026-12-13 新版设计稿重做，前台 20 页 + 管理后台 11 页 + 评审索引，共 32 个页面；已接入真实 Node 后端与 SQLite 数据库。
 
@@ -16,9 +16,9 @@
 
 前台默认以未登录访客身份打开；演示登录账号为 `用户10086 / 123456`。退出登录状态会持久保存，可正常测试游客视图。
 
-后台演示账号：`u10086 / 123456`（超级管理员）；其余管理员账号密码同为 `123456`。后台每次新会话访问 `/admin/` 都需要登录，登录会写记录。
+后台登录账号：`u10086`（超级管理员）。生产环境的管理员密码在首次建库时单独设置，不写入仓库；本地演示默认密码为 `123456`。后台每次新会话访问 `/admin/` 都需要登录，登录与审核操作都会写入登录记录与审计日志。
 
-**GitHub Pages 镜像：** https://shadowbling.github.io/super-nature-design/review.html
+**GitHub Pages 镜像：** https://shadowbling.github.io/super-nature-design/review.html （无 Node API，自动退回本地演示数据）
 
 GitHub 仓库：https://github.com/shadowbling/super-nature-design
 
@@ -27,12 +27,17 @@ GitHub 仓库：https://github.com/shadowbling/super-nature-design
 
 ## 生产部署
 
-- 项目目录：`/www/wwwroot/supernaturelib`（独立站点，只放网站文件，不混入工具、截图或旧项目）。
-- Web 服务：Nginx 静态站点，配置文件 `/www/server/panel/vhost/nginx/supernaturelib.conf`；没有新建常驻 Node 进程，不占用 3000/3001 端口。
+- 前台目录：`/www/wwwroot/supernaturelib`（宝塔 HTML 项目 `www.supernaturelib.com`），只放网站静态文件，不混入工具、截图或旧项目。
+- 后端目录：`/www/wwwroot/supernaturelib-api`（宝塔 Node 项目 `supernaturelib-api`，Node v22.21.1，启动命令 `node index.js`，端口 3002，运行用户 www，不对外放行端口）。
+- 数据库与上传：`/www/wwwroot/supernaturelib-api/var/supernature.db` 与 `var/uploads/`；首次建库使用 `server/seed.js`，管理员密码通过 `SN_SEED_ADMIN_PASSWORD` 单独设置并保存在服务器的 `/root/supernature-admin-password.txt`（仅 root 可读）。
+- Nginx：`/api/` 由 `/www/server/panel/vhost/nginx/supernaturelib-api.inc` 代理到 `127.0.0.1:3002`，并 include 进 HTML 项目站点配置和 `supernaturelib.conf`；调用方式仍为同源 `https://www.supernaturelib.com/api/*`。
+- 已有 Node 项目 `shadow_bling`、`server` 未改动；端口 3000/3001 仍由原项目使用。
 - 域名解析：`supernaturelib.com` 与 `www.supernaturelib.com` 的 A 记录指向服务器公网 IP；根域名统一跳转到 www。
-- HTTPS：Let's Encrypt 证书，路径 `/etc/letsencrypt/live/www.supernaturelib.com/`，同时覆盖根域名与 www。
+- HTTPS：Let's Encrypt 证书，路径 `/etc/letsencrypt/live/www.supernaturelib.com/`，同时覆盖根域名与 www；HTTPS 下 Cookie 已启用 Secure / HttpOnly。
 - 自动续期：`/etc/cron.d/supernaturelib-certbot` 每天 03:15 执行 `certbot renew`；续期部署钩子 `/etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh` 会重载 Nginx。
-- 站点访问验证：首页、`/admin/`、`/review.html` 均通过公网 HTTPS 验证；`/admin/` 仍走后台登录门。
+- 站点访问验证：首页、前台登录、文章页、评审索引、`/admin/` 与公网 `/api/health` 均已通过 HTTPS 验证；生产文件上传通过 40MB 的 Nginx 代理并写入 SQLite。
+
+生产维护说明见 [DEPLOYMENT.md](DEPLOYMENT.md)。
 
 ## 页面清单
 
@@ -40,7 +45,11 @@ GitHub 仓库：https://github.com/shadowbling/super-nature-design
 - 后台：仪表盘、审核队列、文章管理、用户与身份、举报与申诉、季刊管理、评分与规则、消息公告、审计日志、管理员与权限、管理员详情。
 - 索引：`review.html` 汇总全部页面与三种阅读状态。
 
-## 上一轮反馈修改
+## 历史反馈记录
+
+> 以下是设计阶段保留的反馈与修改记录；其中提到“本地数据层 / 前端模拟”的条目代表当时的静态原型状态，正式站点已改用真实 API 与数据库。
+
+### 上一轮反馈修改
 
 1. **身份作品页**：个人主页的身份“查看作品”、身份卡、文章作者、文章行作者均跳转到 `identity.html?id=…`，汇总该身份的全部文章，而不是直接进某一篇文章。
 2. **侧栏可点击**：个人主页右侧身份卡、最近动态均改为可点击链接。
@@ -48,11 +57,11 @@ GitHub 仓库：https://github.com/shadowbling/super-nature-design
 4. **主页装饰**：个人主页新增封面主题 / 纹理与装饰按钮，支持松墨、朱砂、靛青、赭金、紫檀五套主题及档案格线、山形、星图三种纹理；个人主页增加徽章。
 5. **关注、观众与私信**：新增 `connections.html`（关注者 / 观众、我的关注、关注/私信）与 `chat.html`（会话列表、消息气泡、发送消息）；文章页新增“谁赞过 / 谁踩过”用户列表，个人主页“累计获赞”可查看点赞用户。
 
-## 数据层与后续数据库兼容
+## 数据层说明
 
-原型现在通过 `assets/js/store.js` 做浏览器本地持久化（点赞、收藏、关注、订阅、评论、身份修改/删除、季刊应征等）。它使用 `schemaVersion` 版本信封和稳定 ID，方便过渡到真实数据库。后续接入后端前，请先阅读 [数据兼容与迁移说明](DATA_COMPATIBILITY.md)；不要在未做迁移的情况下直接重命名或删除本地字段。
+真实数据已迁移到 `server/` 的 SQLite 数据库；浏览器的 `assets/js/store.js` 现在负责 API 模式下的状态同步，并在无法连接 API 的静态镜像中作为 `localStorage` 回退。字段来源、迁移约束和本地回退层说明见 [数据兼容与迁移说明](DATA_COMPATIBILITY.md)。
 
-## 本轮反馈修改（2026-12-28）
+### 本轮原型反馈修改（2026-12-28，历史记录）
 
 1. 季刊页删除下方重复的“应征”深色入口，只保留主视觉区一个应征按钮。
 2. 点击“应征本期季刊”打开稿件选择弹窗：可选择往期稿件应征，或点击“写一篇新稿”进入投稿页；应征结果写入本地数据层。
@@ -61,11 +70,11 @@ GitHub 仓库：https://github.com/shadowbling/super-nature-design
 5. 文章阅读页浏览器标签标题改为文章标题（`文章标题 · Super Nature`）。
 6. 阅读页关键词从右侧栏移到摘要下方，按“摘要 → 关键词 → 正文”的文献结构排列。
 7. 评论/回复不再显示“等待管理员审核”，改为发布后即时展示；真实 AI 审核与人工复核边界仍待接入（当前为前端敏感词提示）。
-8. 投稿页可正常进入确认发布弹窗；当前静态原型只做到提交确认，真实文章入库仍需后端接口。
-9. 身份编辑、身份删除、身份新建和文章署名变化写入本地数据层，刷新后保持；文章署名会随身份名变更同步。
-10. 新增 `assets/js/store.js`（版本化本地数据层）与 [数据兼容与迁移说明](DATA_COMPATIBILITY.md)，后续接数据库时按说明迁移，不要把原型字段直接当生产表结构。
+8. 投稿页当时只做到提交确认；**现已接入真实文件上传、数据库入库与后台审核**。
+9. 身份编辑、身份删除、身份新建和文章署名变化已接入真实 API；注册用户的身份与资料刷新后保持。
+10. 保留 [数据兼容与迁移说明](DATA_COMPATIBILITY.md)，最新架构以后端说明为准。
 
-## 上一轮反馈修改（2026-12-20）
+### 上一轮反馈修改（2026-12-20，历史记录）
 
 ### 前台
 1. 登录状态持久化：退出后跨页保持访客；默认访客访问，页头显示“登录”，账号相关页面显示登录门；文章页未登录显示访客预览。

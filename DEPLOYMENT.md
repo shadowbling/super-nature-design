@@ -1,0 +1,86 @@
+# Super Nature 生产部署与维护
+
+> 服务器：腾讯云轻量应用服务器 `lhins-rc86ielo`（124.221.86.154）
+> 域名：`https://www.supernaturelib.com/`
+> 面板：宝塔面板 11.0 专业版
+
+## 拓扑
+
+| 部分 | 位置 | 说明 |
+| --- | --- | --- |
+| 前台静态站点 | `/www/wwwroot/supernaturelib` | 宝塔 **网站 → HTML项目** `www.supernaturelib.com` |
+| 后端 API | `/www/wwwroot/supernaturelib-api` | 宝塔 **网站 → Node项目** `supernaturelib-api`，端口 `3002`，运行用户 `www`，启动命令 `node index.js` |
+| Node 版本 | `/www/server/nodejs/v22.21.1/bin/node` | `node:sqlite` 可用（会打印 experimental warning，属于正常） |
+| 数据库 | `/www/wwwroot/supernaturelib-api/var/supernature.db` | SQLite WAL；结构由 `server/schema.sql` 自动建表 |
+| 上传文件 | `/www/wwwroot/supernaturelib-api/var/uploads/` | 通过 `/api/files/:id/raw` 鉴权读取 |
+| API 反代 | `/www/server/panel/vhost/nginx/supernaturelib-api.inc` | 由同域名 `/api/` 转发到 `127.0.0.1:3002`，上限 40MB |
+| API 日志 | `/www/wwwlogs/supernature-api.log`、宝塔 Node 项目日志 | |
+| 现有旧项目 | `shadow_bling`、`server` | 未修改，继续占用 3000 / 3001 |
+
+Nginx 的 `supernaturelib-api.inc` 被 include 到：
+
+- `/www/server/panel/vhost/nginx/supernaturelib.conf`（站点 HTTPS 配置）
+- `/www/server/panel/vhost/nginx/html_www.supernaturelib.com.conf`（宝塔 HTML 项目 HTTP 配置）
+
+**不要在宝塔里重新生成或覆盖这两个站点配置**，否则 `/api/` include 可能丢失；重新保存后检查 `nginx -t` 和站点的 API 健康检查。
+
+## 管理员密码
+
+- 管理员账号：`u10086`（超级管理员），其余 seed 管理员账号也可用同一初始管理员密码。
+- 首次建库时通过环境变量 `SN_SEED_ADMIN_PASSWORD` 写入，生产值保存在 `/root/supernature-admin-password.txt`（600 权限，仅 root 可读），不在 Git 仓库中。
+- 修改密码（在后台代码目录执行）：
+
+```bash
+node admin-password.js u10086 '新的强密码'
+```
+
+- 前台演示账号仍为 `用户10086 / 123456`；上线后建议尽早在设置页修改个人密码（当前版本前台暂无密码修改接口，需通过后端脚本或后续版本）。
+- 管理员登录使用独立 Cookie `sn_admin_sid`，与前台登录隔离。
+
+## 更新与重启
+
+1. 本地修改后 `git push origin main`。
+2. 在服务器拉取新版本代码；如果只更新后端文件，替换 `/www/wwwroot/supernaturelib-api` 内对应文件，保留 `var/` 数据目录（不要用空目录覆盖）。
+3. 在宝塔 **Node项目 → supernaturelib-api → 设置/重启** 重启服务。
+4. 检查：
+
+```bash
+curl -fsS http://127.0.0.1:3002/api/health
+curl -fsSK https://www.supernaturelib.com/api/health
+/www/server/nginx/sbin/nginx -t
+```
+
+如只更新前台静态文件，把新页面与 `assets/`、`admin/` 复制到 `/www/wwwroot/supernaturelib`，保留 `.well-known`，并确认文件属主为 `www:www`。
+
+## 数据备份
+
+数据库和上传文件都在 `/www/wwwroot/supernaturelib-api/var/`。生产有用户数据后，更新代码前先停 Node 项目或先备份。SQLite 使用 WAL，建议停止写入后整体复制：
+
+先在宝塔 **Node项目** 中停止 `supernaturelib-api`，再执行备份：
+
+```bash
+cd /www/wwwroot/supernaturelib-api
+cp -a var /root/supernature-backup-$(date +%Y%m%d-%H%M%S)
+```
+
+之后在宝塔里启动 Node 项目。恢复时把备份的 `var/` 放回原目录并重启 Node 项目。
+
+## 种子数据与重新初始化
+
+`server/seed.js` 只在空库时自动导入。**在已有用户数据后运行 seed 前请确认这是否是你要的**；不要在生产直接删除 `var/supernature.db`，除非确定需要重新初始化。重新初始化时必须先设置新的 `SN_SEED_ADMIN_PASSWORD`。
+
+## 已知边界
+
+- 目前文章、用户、身份、评论、点赞、收藏、关注、季刊应征、私信、通知、举报与管理员审核（通过 / 打回 / A 区降区）已写入 SQLite。
+- 宝塔后台部分模块（用户处置、举报工单流转、季刊审稿、公告模板、评分规则版本、管理员增删改等）已建表，接口与管理页操作仍待继续接入。
+- 设计稿中的邮箱/手机验证、联合投稿完整流程、AI 审核与下载水印等尚未实现；相关表结构和 API 预留位后续继续补齐。
+- 前台目前没有修改密码的 API；管理员密码可通过 `admin-password.js` 修改。
+
+## 本地开发
+
+```bash
+node server/index.js   # 3002
+node server.js         # 8890，代理 /api
+```
+
+本地数据库在仓库 `var/`，已被 `.gitignore` 忽略；生产数据不在仓库中。`server/README.md` 有完整 API 与数据表说明。

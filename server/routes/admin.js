@@ -352,6 +352,219 @@ function buildBlockData() {
   };
 }
 
+function mergeDuplicateAccounts(admin, source, target, reason, ctx) {
+  const now = nowIso();
+  const summary = {};
+  transaction(() => {
+    const targetHasSelf = db.prepare("SELECT 1 FROM identities WHERE owner_id=? AND kind='self' AND deleted_at IS NULL").get(target.id);
+    if (targetHasSelf) {
+      db.prepare("UPDATE identities SET kind='virtual', role_label='虚拟身份', updated_at=? WHERE owner_id=? AND kind='self' AND deleted_at IS NULL").run(now, source.id);
+    }
+    summary.identities = db.prepare('UPDATE identities SET owner_id=?, updated_at=? WHERE owner_id=?').run(target.id, now, source.id).changes;
+
+    const move = (key, table, column) => {
+      summary[key] = db.prepare(`UPDATE ${table} SET ${column}=? WHERE ${column}=?`).run(target.id, source.id).changes;
+    };
+    move('comments', 'comments', 'author_user_id');
+    move('posts', 'posts', 'author_user_id');
+    move('files', 'files', 'owner_user_id');
+    move('revisions', 'article_revisions', 'created_by_user_id');
+    move('articleAuthorInvites', 'article_authors', 'invited_by_user_id');
+    move('reports', 'reports', 'reporter_user_id');
+    move('appeals', 'appeals', 'user_id');
+    move('sanctions', 'sanctions', 'user_id');
+    move('notifications', 'notifications', 'user_id');
+    move('searchLogs', 'search_logs', 'user_id');
+    move('journalSubmissions', 'journal_submissions', 'submitted_by_user_id');
+    move('loginRecords', 'login_records', 'user_id');
+
+    const journalSubs = db.prepare('SELECT journal_id, created_at FROM journal_subscribers WHERE user_id=?').all(source.id);
+    for (const sub of journalSubs) {
+      db.prepare('INSERT OR IGNORE INTO journal_subscribers(journal_id, user_id, created_at) VALUES(?,?,?)').run(sub.journal_id, target.id, sub.created_at);
+    }
+    db.prepare('DELETE FROM journal_subscribers WHERE user_id=?').run(source.id);
+
+    const articleReactions = db.prepare('SELECT * FROM article_reactions WHERE user_id=?').all(source.id);
+    summary.articleReactions = articleReactions.length;
+    const affectedArticles = new Map();
+    for (const reaction of articleReactions) {
+      const existing = db.prepare('SELECT * FROM article_reactions WHERE article_id=? AND user_id=?').get(reaction.article_id, target.id);
+      if (!existing) {
+        db.prepare('UPDATE article_reactions SET user_id=?, updated_at=? WHERE article_id=? AND user_id=?').run(target.id, now, reaction.article_id, source.id);
+        continue;
+      }
+      if (reaction.valid && !existing.valid) {
+        db.prepare('UPDATE article_reactions SET type=?, valid=1, created_at=?, updated_at=?, ip=?, user_agent=? WHERE article_id=? AND user_id=?')
+          .run(reaction.type, reaction.created_at, now, reaction.ip, reaction.user_agent, reaction.article_id, target.id);
+      } else if (reaction.valid && existing.valid) {
+        const delta = affectedArticles.get(reaction.article_id) || { up: 0, down: 0 };
+        if (reaction.type === 'up') delta.up++; else delta.down++;
+        affectedArticles.set(reaction.article_id, delta);
+      }
+      db.prepare('DELETE FROM article_reactions WHERE article_id=? AND user_id=?').run(reaction.article_id, source.id);
+    }
+    const rule = currentRule();
+    for (const [articleId, delta] of affectedArticles) {
+      const article = db.prepare('SELECT * FROM articles WHERE id=?').get(articleId);
+      if (!article) continue;
+      const up = Math.max(0, (Number(article.up_count) || 0) - delta.up);
+      const down = Math.max(0, (Number(article.down_count) || 0) - delta.down);
+      const quality = qualityFor(up, down, rule, article.featured_override);
+      db.prepare('UPDATE articles SET up_count=?, down_count=?, score=?, quality_state=?, updated_at=? WHERE id=?').run(
+        up, down, quality.score, article.status === 'published' ? quality.state : article.quality_state, now, article.id
+      );
+    }
+
+    const commentReactions = db.prepare('SELECT comment_id, type FROM comment_reactions WHERE user_id=?').all(source.id);
+    summary.commentReactions = commentReactions.length;
+    for (const reaction of commentReactions) {
+      const existing = db.prepare('SELECT 1 FROM comment_reactions WHERE comment_id=? AND user_id=?').get(reaction.comment_id, target.id);
+      if (existing) {
+        const column = reaction.type === 'like' ? 'like_count' : 'dislike_count';
+        db.prepare(`UPDATE comments SET ${column}=CASE WHEN ${column}>0 THEN ${column}-1 ELSE 0 END, updated_at=? WHERE id=?`).run(now, reaction.comment_id);
+        db.prepare('DELETE FROM comment_reactions WHERE comment_id=? AND user_id=?').run(reaction.comment_id, source.id);
+      } else {
+        db.prepare('UPDATE comment_reactions SET user_id=? WHERE comment_id=? AND user_id=?').run(target.id, reaction.comment_id, source.id);
+      }
+    }
+
+    const postReactions = db.prepare('SELECT post_id, type FROM post_reactions WHERE user_id=?').all(source.id);
+    summary.postReactions = postReactions.length;
+    for (const reaction of postReactions) {
+      const existing = db.prepare('SELECT 1 FROM post_reactions WHERE post_id=? AND user_id=?').get(reaction.post_id, target.id);
+      if (existing) {
+        if (reaction.type === 'like') db.prepare('UPDATE posts SET like_count=CASE WHEN like_count>0 THEN like_count-1 ELSE 0 END WHERE id=?').run(reaction.post_id);
+        db.prepare('DELETE FROM post_reactions WHERE post_id=? AND user_id=?').run(reaction.post_id, source.id);
+      } else {
+        db.prepare('UPDATE post_reactions SET user_id=? WHERE post_id=? AND user_id=?').run(target.id, reaction.post_id, source.id);
+      }
+    }
+
+    const following = db.prepare('SELECT followee_id, created_at FROM follows WHERE follower_id=?').all(source.id);
+    const followers = db.prepare('SELECT follower_id, created_at FROM follows WHERE followee_id=?').all(source.id);
+    db.prepare('DELETE FROM follows WHERE follower_id=? OR followee_id=?').run(source.id, source.id);
+    for (const row of following) {
+      if (row.followee_id !== target.id) db.prepare('INSERT OR IGNORE INTO follows(follower_id, followee_id, created_at) VALUES(?,?,?)').run(target.id, row.followee_id, row.created_at);
+    }
+    for (const row of followers) {
+      if (row.follower_id !== target.id) db.prepare('INSERT OR IGNORE INTO follows(follower_id, followee_id, created_at) VALUES(?,?,?)').run(row.follower_id, target.id, row.created_at);
+    }
+    summary.followsMerged = following.length + followers.length;
+
+    const sourceBlocks = db.prepare('SELECT blocked_user_id, created_at FROM blocks WHERE user_id=?').all(source.id);
+    const blockedBySource = db.prepare('SELECT user_id, created_at FROM blocks WHERE blocked_user_id=?').all(source.id);
+    db.prepare('DELETE FROM blocks WHERE user_id=? OR blocked_user_id=?').run(source.id, source.id);
+    for (const row of sourceBlocks) {
+      if (row.blocked_user_id !== target.id) db.prepare('INSERT OR IGNORE INTO blocks(user_id, blocked_user_id, created_at) VALUES(?,?,?)').run(target.id, row.blocked_user_id, row.created_at);
+    }
+    for (const row of blockedBySource) {
+      if (row.user_id !== target.id) db.prepare('INSERT OR IGNORE INTO blocks(user_id, blocked_user_id, created_at) VALUES(?,?,?)').run(row.user_id, target.id, row.created_at);
+    }
+    summary.blocksMerged = sourceBlocks.length + blockedBySource.length;
+
+    const sourceFolders = db.prepare('SELECT * FROM favorite_folders WHERE user_id=? ORDER BY sort_order, created_at').all(source.id);
+    const folderMap = new Map();
+    const duplicateFolders = [];
+    for (const folder of sourceFolders) {
+      const conflict = db.prepare('SELECT id FROM favorite_folders WHERE user_id=? AND lower(name)=lower(?)').get(target.id, folder.name);
+      if (conflict) {
+        folderMap.set(folder.id, conflict.id);
+        duplicateFolders.push(folder.id);
+      } else {
+        folderMap.set(folder.id, folder.id);
+      }
+    }
+    summary.favoriteFolders = sourceFolders.length;
+    const sourceFavorites = db.prepare('SELECT * FROM favorites WHERE user_id=?').all(source.id);
+    summary.favorites = sourceFavorites.length;
+    for (const favorite of sourceFavorites) {
+      const folderId = favorite.folder_id ? (folderMap.get(favorite.folder_id) || null) : null;
+      const existing = db.prepare('SELECT * FROM favorites WHERE user_id=? AND article_id=?').get(target.id, favorite.article_id);
+      if (existing) {
+        if (!existing.folder_id && folderId) db.prepare('UPDATE favorites SET folder_id=? WHERE user_id=? AND article_id=?').run(folderId, target.id, favorite.article_id);
+      } else {
+        db.prepare('INSERT OR IGNORE INTO favorites(user_id, article_id, folder_id, created_at) VALUES(?,?,?,?)').run(target.id, favorite.article_id, folderId, favorite.created_at);
+      }
+    }
+    db.prepare('DELETE FROM favorites WHERE user_id=?').run(source.id);
+    for (const id of duplicateFolders) db.prepare('DELETE FROM favorite_folders WHERE id=?').run(id);
+    db.prepare('UPDATE favorite_folders SET user_id=?, updated_at=? WHERE user_id=?').run(target.id, now, source.id);
+
+    const sourceHistory = db.prepare('SELECT * FROM read_history WHERE user_id=?').all(source.id);
+    summary.readHistory = sourceHistory.length;
+    for (const item of sourceHistory) {
+      const existing = db.prepare('SELECT * FROM read_history WHERE user_id=? AND article_id=?').get(target.id, item.article_id);
+      if (existing) {
+        const last = String(existing.last_viewed_at) >= String(item.last_viewed_at) ? existing.last_viewed_at : item.last_viewed_at;
+        db.prepare('UPDATE read_history SET last_viewed_at=?, view_count=? WHERE user_id=? AND article_id=?').run(last, Number(existing.view_count) + Number(item.view_count), target.id, item.article_id);
+      } else {
+        db.prepare('INSERT INTO read_history(user_id, article_id, last_viewed_at, view_count) VALUES(?,?,?,?)').run(target.id, item.article_id, item.last_viewed_at, item.view_count);
+      }
+    }
+    db.prepare('DELETE FROM read_history WHERE user_id=?').run(source.id);
+
+    const sourceConversations = db.prepare('SELECT DISTINCT conversation_id FROM conversation_members WHERE user_id=?').all(source.id).map((r) => r.conversation_id);
+    summary.conversations = sourceConversations.length;
+    for (const conversationId of sourceConversations) {
+      const conversation = db.prepare('SELECT * FROM conversations WHERE id=?').get(conversationId);
+      if (!conversation) continue;
+      const members = db.prepare('SELECT user_id, last_read_at, created_at FROM conversation_members WHERE conversation_id=?').all(conversationId);
+      const memberIds = members.map((m) => m.user_id);
+      const targetMember = memberIds.includes(target.id);
+      if (targetMember) {
+        db.prepare('UPDATE messages SET sender_id=? WHERE conversation_id=? AND sender_id=?').run(target.id, conversationId, source.id);
+        if (members.length <= 2) {
+          db.prepare('DELETE FROM messages WHERE conversation_id=?').run(conversationId);
+          db.prepare('DELETE FROM conversation_members WHERE conversation_id=?').run(conversationId);
+          db.prepare('DELETE FROM conversations WHERE id=?').run(conversationId);
+        } else {
+          db.prepare('DELETE FROM conversation_members WHERE conversation_id=? AND user_id=?').run(conversationId, source.id);
+        }
+        continue;
+      }
+      if (conversation.kind === 'dm' && members.length === 2) {
+        const other = memberIds.find((id) => id !== source.id);
+        const targetDm = other ? db.prepare(`SELECT c.id FROM conversations c
+          JOIN conversation_members a ON a.conversation_id=c.id AND a.user_id=?
+          JOIN conversation_members b ON b.conversation_id=c.id AND b.user_id=?
+          WHERE c.kind='dm' AND c.id<>? LIMIT 1`).get(target.id, other, conversationId) : null;
+        if (targetDm) {
+          db.prepare('UPDATE messages SET conversation_id=?, sender_id=CASE WHEN sender_id=? THEN ? ELSE sender_id END WHERE conversation_id=?')
+            .run(targetDm.id, source.id, target.id, conversationId);
+          db.prepare('UPDATE conversations SET updated_at=? WHERE id=?').run(now, targetDm.id);
+          db.prepare('DELETE FROM conversation_members WHERE conversation_id=?').run(conversationId);
+          db.prepare('DELETE FROM conversations WHERE id=?').run(conversationId);
+          continue;
+        }
+      }
+      db.prepare('UPDATE conversation_members SET user_id=? WHERE conversation_id=? AND user_id=?').run(target.id, conversationId, source.id);
+      db.prepare('UPDATE messages SET sender_id=? WHERE conversation_id=? AND sender_id=?').run(target.id, conversationId, source.id);
+    }
+    db.prepare('UPDATE messages SET sender_id=? WHERE sender_id=?').run(target.id, source.id);
+
+    db.prepare('UPDATE users SET followers_base=followers_base+?, following_base=following_base+?, works_base=works_base+?, updated_at=? WHERE id=?')
+      .run(Number(source.followers_base) || 0, Number(source.following_base) || 0, Number(source.works_base) || 0, now, target.id);
+
+    db.prepare('DELETE FROM user_sessions WHERE user_id=?').run(source.id);
+    let mergedName;
+    do { mergedName = '已合并账号' + randomId('', 4).replace(/[-_]/g, 'x'); } while (db.prepare('SELECT 1 FROM users WHERE nickname=? AND id<>?').get(mergedName, source.id));
+    let mergedHandle;
+    do { mergedHandle = 'merged_' + randomId('', 6).replace(/[-_]/g, 'x'); } while (db.prepare('SELECT 1 FROM users WHERE handle=? AND id<>?').get(mergedHandle, source.id));
+    db.prepare(`UPDATE users SET nickname=?, handle=?, email=NULL, phone=NULL, password_hash=?, avatar=NULL, bio='', role_label='读者',
+      status='deleted', email_verified_at=NULL, phone_verified_at=NULL, privacy_json='{}', settings_json=?, titles_json='[]',
+      followers_base=0, following_base=0, works_base=0, last_login_at=NULL, last_login_ip=NULL, deleted_at=?, updated_at=? WHERE id=?`).run(
+      mergedName, mergedHandle, hashPassword(randomId('merged_', 24)),
+      JSON.stringify({ mergedInto: target.id, mergedAt: now, mergedByAdminId: admin.id }), now, now, source.id
+    );
+
+    addAudit(admin, '合并重复账号', 'user', source.id, source.nickname,
+      { sourceId: source.id, targetId: target.id, sourceName: source.nickname, targetName: target.nickname },
+      { ...summary, targetId: target.id }, reason, ctx.req);
+    notify(target.id, '系统', '账号已合并', '管理员已将另一个账号并入你的账号，原有身份、文章、收藏与互动数据已转入。', 'settings.html');
+  });
+  return summary;
+}
+
 function adminBootstrap(admin) {
   const queueRows = db.prepare(`SELECT a.*, i.name AS author_name, i.kind AS author_kind, u.id AS author_user_id
     FROM articles a JOIN identities i ON i.id=a.author_identity_id LEFT JOIN users u ON u.id=i.owner_id
@@ -837,6 +1050,29 @@ function register(router) {
     notify(target.id, '系统', abnormal ? '账号已被标记为异常' : '异常账号标记已取消',
       abnormal ? `管理员将你的账号标记为异常，原因：${reason}` : '管理员已取消你账号上的异常标记。', 'settings.html');
     return sendJson(ctx.res, 200, { ok: true, abnormal: settings.abnormal });
+  });
+
+  router.add('POST', '/api/admin/users/:id/merge', async (ctx) => {
+    const admin = requireAdmin(ctx.req);
+    requireSuper(admin);
+    const body = await readJsonBody(ctx.req);
+    const targetId = requireString(body.targetId, '目标账号', 1, 100);
+    const reason = requireString(body.reason, '合并原因', 2, 500);
+    const confirmation = requireString(body.confirmation, '确认文本', 1, 30);
+    if (confirmation !== '合并账号') throw new AppError(422, 'confirmation_required', '请输入“合并账号”确认合并');
+    const source = db.prepare('SELECT * FROM users WHERE id=? AND deleted_at IS NULL').get(ctx.params.id);
+    if (!source) throw new AppError(404, 'user_not_found', '源账号不存在');
+    if (targetId === source.id) throw new AppError(422, 'cannot_merge_self', '不能把账号合并到自身');
+    const target = db.prepare('SELECT * FROM users WHERE id=? AND deleted_at IS NULL').get(targetId);
+    if (!target) throw new AppError(404, 'user_not_found', '目标账号不存在');
+    if (source.status !== 'active') throw new AppError(422, 'source_unavailable', '源账号当前不是正常状态，请先处理其处罚后再合并');
+    if (target.status !== 'active') throw new AppError(422, 'target_unavailable', '目标账号当前不是正常状态，请先恢复后再合并');
+    if (db.prepare('SELECT 1 FROM admins WHERE user_id=?').get(source.id)) throw new AppError(422, 'source_admin', '源账号关联管理员身份，不能合并');
+    if (db.prepare("SELECT 1 FROM sanctions WHERE user_id=? AND status='active'").get(source.id)) {
+      throw new AppError(422, 'source_sanctions', '源账号存在生效中的处罚，请先撤销或等待到期后再合并');
+    }
+    const summary = mergeDuplicateAccounts(admin, source, target, reason, ctx);
+    return sendJson(ctx.res, 200, { ok: true, sourceId: source.id, targetId: target.id, summary });
   });
 
   router.add('POST', '/api/admin/users/:id/sanctions', async (ctx) => {

@@ -228,6 +228,7 @@
       ['restricted', '限流 / 封禁', restrictedCount], ['abnormal', '异常账号', abnormalCount]
     ];
     const canManage = canManageUsers();
+    const canMerge = SN.adminServerMode && adminIsSuper();
     const rowsHtml = rows.map((u) => {
       const f = flags(u);
       const search = [u.id, u.name, u.handle, u.email || '', u.phone || '', u.role || ''].join(' ').toLowerCase();
@@ -238,7 +239,7 @@
         <td class="mono" style="font-size:9px;color:var(--ink-4)">${u.joined}</td><td class="mono" style="font-size:9px;color:var(--ink-4)">${u.last}</td>
         <td class="actions"><button class="btn btn--quiet btn--sm" data-user="${SN.esc(u.id)}">详情</button>${canManage ? `<button class="btn btn--quiet btn--sm" data-sanction-user="${SN.esc(u.id)}">处置</button>` : ''}</td></tr>`;
     }).join('');
-    return `${pageHead('')}
+    return `${pageHead(canMerge ? `<button class="btn btn--sm" type="button" data-merge-users>${SN.icon('layers')}合并重复账号</button>` : '')}
       <div class="kpi-grid" style="grid-template-columns:repeat(4,1fr);margin-bottom:12px">
         ${kpi('注册用户', String(rows.length), '真实账号数据', 'users')}
         ${kpi('作者', String(authorCount), '有已通过文章', 'edit')}
@@ -690,6 +691,7 @@
       const u = admin.usersAdmin.find((x) => x.id === b.dataset.user);
       if (u) openUserDetail(u);
     }));
+    SN.qsa('[data-merge-users]').forEach((b) => b.addEventListener('click', openMergeUsersModal));
 
     // 消息公告：分类、新建、编辑、撤回、重新发送
     SN.qsa('[data-message]').forEach((b) => b.addEventListener('click', () => {
@@ -1000,6 +1002,64 @@
       document.getElementById('admin-content').innerHTML = renderCommunity();
       bindPage();
       SN.toast(`${item.id} 已处理：${label}${note ? '（已记录意见）' : ''}`);
+    });
+  }
+
+  function openMergeUsersModal() {
+    if (!SN.adminServerMode) { SN.toast('账号合并需要连接后端'); return; }
+    const users = admin.usersAdmin || [];
+    const sources = users.filter((u) => u.status === '正常' && !u.isAdmin);
+    const targets = users.filter((u) => u.status === '正常');
+    if (sources.length < 1 || targets.length < 2) {
+      SN.toast('当前没有足够的正常账号可用于合并');
+      return;
+    }
+    const option = (u) => `<option value="${SN.esc(u.id)}">${SN.esc(u.name)}（@${SN.esc(u.handle)} · ${SN.esc(u.role)}${u.email ? ' · ' + SN.esc(u.email) : ''}）</option>`;
+    SN.openModal(`<p class="eyebrow">ACCOUNT MERGE</p><h2>合并重复账号</h2><p class="m-sub">源账号的身份、文章、评论、频道帖子、收藏、关注、拉黑、浏览历史、通知、私信与反应记录会并入目标账号；源账号随后停用并显示为“已合并”，此操作不可撤销。</p>
+      <div class="notice" style="margin-bottom:14px">源账号不能关联管理员身份，也不能有生效中的处罚；目标账号必须处于正常状态。目标账号保留自己的密码、角色与联系方式。</div>
+      <form class="auth-form" data-merge-users-form>
+        <div class="form-grid">
+          <div class="field"><label>源账号（被合并）</label><select class="select" name="sourceId" required><option value="">请选择源账号</option>${sources.map(option).join('')}</select></div>
+          <div class="field"><label>目标账号（接收数据）</label><select class="select" name="targetId" required><option value="">请选择目标账号</option>${targets.map(option).join('')}</select></div>
+        </div>
+        <div class="field"><label>合并原因 <span class="tiny muted">必填，会写入审计日志</span></label><input class="input" name="reason" maxlength="300" placeholder="例如：同一用户重复注册" required></div>
+        <div class="field"><label>输入“合并账号”确认</label><input class="input" name="confirmation" maxlength="20" autocomplete="off" placeholder="合并账号" required></div>
+        <div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn btn--accent" type="submit">确认合并</button></div>
+      </form>`);
+    const form = SN.qs('[data-merge-users-form]');
+    if (!form) return;
+    const sourceSelect = form.querySelector('[name="sourceId"]');
+    const targetSelect = form.querySelector('[name="targetId"]');
+    if (sourceSelect && targetSelect) {
+      sourceSelect.addEventListener('change', () => {
+        Array.from(targetSelect.options).forEach((opt) => {
+          opt.disabled = !!opt.value && opt.value === sourceSelect.value;
+        });
+        if (targetSelect.value === sourceSelect.value) targetSelect.value = '';
+      });
+    }
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const sourceId = sourceSelect ? sourceSelect.value : '';
+      const targetId = targetSelect ? targetSelect.value : '';
+      const reason = (form.querySelector('[name="reason"]').value || '').trim();
+      const confirmation = (form.querySelector('[name="confirmation"]').value || '').trim();
+      if (!sourceId || !targetId) { SN.toast('请选择源账号和目标账号'); return; }
+      if (sourceId === targetId) { SN.toast('源账号和目标账号不能相同'); return; }
+      if (reason.length < 2) { SN.toast('请填写合并原因'); return; }
+      if (confirmation !== '合并账号') { SN.toast('请输入完整的“合并账号”确认'); return; }
+      const btn = form.querySelector('button[type="submit"]');
+      btn.disabled = true;
+      try {
+        const res = await SN.adminApi.post('/api/admin/users/' + encodeURIComponent(sourceId) + '/merge', { targetId, reason, confirmation });
+        SN.closeModal();
+        const s = res.summary || {};
+        SN.toast(`合并完成：身份 ${s.identities || 0} 个、收藏 ${s.favorites || 0} 条、关注关系 ${s.followsMerged || 0} 条`);
+        setTimeout(() => location.reload(), 500);
+      } catch (error) {
+        btn.disabled = false;
+        SN.toast(error.message || '合并失败');
+      }
     });
   }
 

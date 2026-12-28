@@ -244,7 +244,7 @@
       '<p class="article-row__abs">' + SN.esc(abs) + '</p>' +
       '<div class="article-row__foot"><a class="article-row__author" href="' + SN.authorHref(a.author) + '" target="_blank" rel="noopener">' + SN.avatar(a.author.name, a.author.color, 'sm') + '<span>' + SN.esc(a.author.name) + '</span><span class="dim">' + (a.author.kind === 'virtual' ? '虚拟身份' : '本尊') + '</span></a>' +
         '<span>' + a.tags.slice(0, 2).map((t) => '<a class="tag" href="library.html?tag=' + encodeURIComponent(t) + '">' + SN.esc(t) + '</a>').join(' ') + '</span>' +
-        '<span>' + SN.icon('comment') + ' ' + (a.comments || 0) + '</span></div></div>' +
+        '<span>' + SN.icon('comment') + ' ' + (a.comments || 0) + '</span>' + (opts.extraFoot || '') + '</div></div>' +
       '<div class="article-row__side"><div class="article-row__score">' + s.toFixed(1) + '<small> 分</small></div><div class="article-row__votes">' + stats.up + ' 赞 · ' + stats.down + ' 踩</div><div class="article-row__tag">' + SN.statusBadge(status.label) + '</div></div>' +
       '</article>';
   };

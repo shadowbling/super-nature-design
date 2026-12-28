@@ -1,7 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const { db, nowIso, randomId } = require('../db');
+const { db, nowIso, randomId, transaction } = require('../db');
 const { AppError, requireString, optionalString, sendJson, readJsonBody } = require('../http');
 const { requireUser, currentUser } = require('../auth');
 const { buildSnapshot, fmtDate, parseJson } = require('../domain');
@@ -96,6 +96,71 @@ function register(router) {
     const fresh = db.prepare('SELECT * FROM users WHERE id=?').get(user.id);
     const snap = buildSnapshot(fresh);
     return sendJson(ctx.res, 200, { user: snap.auth.user });
+  });
+
+  router.add('GET', '/api/me/favorites', async (ctx) => {
+    const user = requireUser(ctx.req);
+    const snap = buildSnapshot(user);
+    const folders = db.prepare('SELECT * FROM favorite_folders WHERE user_id=? ORDER BY sort_order, created_at').all(user.id)
+      .map((f) => ({ id: f.id, name: f.name, sortOrder: f.sort_order, createdAt: f.created_at }));
+    const rows = db.prepare('SELECT article_id, folder_id, created_at FROM favorites WHERE user_id=? ORDER BY created_at DESC').all(user.id);
+    const items = rows.map((row) => {
+      const article = snap.articles.find((a) => a.id === row.article_id);
+      return article ? { articleId: row.article_id, folderId: row.folder_id, createdAt: row.created_at, article } : null;
+    }).filter(Boolean);
+    return sendJson(ctx.res, 200, { folders, items, count: items.length });
+  });
+
+  router.add('POST', '/api/me/favorite-folders', async (ctx) => {
+    const user = requireUser(ctx.req);
+    const body = await readJsonBody(ctx.req);
+    const name = requireString(body.name, '收藏夹名称', 1, 30);
+    const duplicate = db.prepare('SELECT id FROM favorite_folders WHERE user_id=? AND lower(name)=lower(?)').get(user.id, name);
+    if (duplicate) throw new AppError(409, 'folder_name_taken', '已有同名收藏夹');
+    const sortOrder = db.prepare('SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM favorite_folders WHERE user_id=?').get(user.id).n;
+    const id = randomId('favf_', 8);
+    const now = nowIso();
+    db.prepare('INSERT INTO favorite_folders(id, user_id, name, sort_order, created_at, updated_at) VALUES(?,?,?,?,?,?)')
+      .run(id, user.id, name, sortOrder, now, now);
+    return sendJson(ctx.res, 201, { ok: true, folder: { id, name, sortOrder, createdAt: now } });
+  });
+
+  router.add('PATCH', '/api/me/favorite-folders/:id', async (ctx) => {
+    const user = requireUser(ctx.req);
+    const folder = db.prepare('SELECT * FROM favorite_folders WHERE id=? AND user_id=?').get(ctx.params.id, user.id);
+    if (!folder) throw new AppError(404, 'folder_not_found', '收藏夹不存在');
+    const body = await readJsonBody(ctx.req);
+    const name = requireString(body.name, '收藏夹名称', 1, 30);
+    const duplicate = db.prepare('SELECT 1 FROM favorite_folders WHERE user_id=? AND lower(name)=lower(?) AND id<>?').get(user.id, name, folder.id);
+    if (duplicate) throw new AppError(409, 'folder_name_taken', '已有同名收藏夹');
+    const now = nowIso();
+    db.prepare('UPDATE favorite_folders SET name=?, updated_at=? WHERE id=?').run(name, now, folder.id);
+    return sendJson(ctx.res, 200, { ok: true, folder: { id: folder.id, name, sortOrder: folder.sort_order, createdAt: folder.created_at } });
+  });
+
+  router.add('DELETE', '/api/me/favorite-folders/:id', async (ctx) => {
+    const user = requireUser(ctx.req);
+    const folder = db.prepare('SELECT * FROM favorite_folders WHERE id=? AND user_id=?').get(ctx.params.id, user.id);
+    if (!folder) throw new AppError(404, 'folder_not_found', '收藏夹不存在');
+    transaction(() => {
+      db.prepare('UPDATE favorites SET folder_id=NULL WHERE user_id=? AND folder_id=?').run(user.id, folder.id);
+      db.prepare('DELETE FROM favorite_folders WHERE id=?').run(folder.id);
+    });
+    return sendJson(ctx.res, 200, { ok: true, folderId: folder.id });
+  });
+
+  router.add('PATCH', '/api/me/favorites/:articleId', async (ctx) => {
+    const user = requireUser(ctx.req);
+    const favorite = db.prepare('SELECT * FROM favorites WHERE user_id=? AND article_id=?').get(user.id, ctx.params.articleId);
+    if (!favorite) throw new AppError(404, 'favorite_not_found', '尚未收藏这篇文章');
+    const body = await readJsonBody(ctx.req);
+    const folderId = body.folderId == null || body.folderId === '' ? null : String(body.folderId);
+    if (folderId) {
+      const folder = db.prepare('SELECT id FROM favorite_folders WHERE id=? AND user_id=?').get(folderId, user.id);
+      if (!folder) throw new AppError(404, 'folder_not_found', '收藏夹不存在');
+    }
+    db.prepare('UPDATE favorites SET folder_id=? WHERE user_id=? AND article_id=?').run(folderId, user.id, favorite.article_id);
+    return sendJson(ctx.res, 200, { ok: true, articleId: favorite.article_id, folderId });
   });
 
   router.add('POST', '/api/me/identities', async (ctx) => {

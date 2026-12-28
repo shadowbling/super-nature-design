@@ -80,16 +80,17 @@
         <div class="review-note"><h3>版式与间距</h3><p>1240px 容器、28px 边距、4/8px 间距刻度；正文行高 1.72，阅读页 2.02；标题与正文均使用 <code>text-wrap</code> 控制断行。</p></div>
         <div class="review-note"><h3>字体层级</h3><p>标题用宋体体系、界面用无衬线、编号与数据用等宽。字号从 11px 到 64px 共 9 级，避免同层级混用。</p></div>
         <div class="review-note"><h3>颜色与栅格</h3><p>纸张底色 + 墨色文字 + 朱红强调；五个分区各有低饱和色。桌面 12 栏、移动端 4 栏，1024/720 两个断点。</p></div>
-        <div class="review-note"><h3>原型范围</h3><p>表单、审核、点赞等交互为前端模拟；登录状态、后台账号与登录记录保存在浏览器本地，其余数据来自 <code>assets/js/data.js</code>，刷新后重置。</p></div>
+        <div class="review-note"><h3>原型范围</h3><p>表单、审核、点赞等交互为前端模拟；登录状态、点赞/收藏/关注/评论、身份修改、季刊应征、后台账号与登录记录保存在浏览器本地；其余数据来自 <code>assets/js/data.js</code>。</p></div>
         <div class="review-note"><h3>后台入口</h3><p>用户端页头、页脚、移动导航中的后台入口已全部移除。后台只能直接访问 <code>/admin/</code> 并登录；此索引中的后台目录已改为不可点击清单。</p></div>
         <div class="review-note"><h3>本地运行</h3><p>在项目目录执行 <code>node server.js</code>，访问 <code>http://127.0.0.1:8890</code>。无需安装依赖。</p></div>
-        <div class="review-note"><h3>本轮反馈</h3><p>已处理：登录状态持久化与游客访问、当期季刊征稿信息、多条件高级检索、身份编辑/删除、投稿身份过滤、互关标识、拉黑与举报、统一消息中心、详情页新标签打开；后台增加阈值调整、消息分类/编辑/撤回、人员调整、独立登录、管理员详情、申诉处置动作、降区按钮限制与仪表盘修复。</p></div>
+        <div class="review-note"><h3>本轮反馈</h3><p>已处理：季刊重复应征入口、应征稿件选择、频道评论互动、文章点赞/收藏/关注/订阅持久化、收藏夹联动、文章标题与关键词位置、AI 敏感词即时发布、身份与署名持久化。</p></div>
       </div>
     </div>
   </main>
   <div id="site-footer"></div>
   <div id="modal-root"></div>
   <script src="assets/js/data.js" defer></script>
+  <script src="assets/js/store.js" defer></script>
   <script src="assets/js/ui.js" defer></script>
   <script src="assets/js/app.js" defer></script>
 </body>

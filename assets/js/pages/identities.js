@@ -82,10 +82,18 @@
         const oldName = identity.name;
         identity.name = name;
         identity.desc = desc;
+        const changedArticles = [];
         if (oldName !== name) {
           d.articles.forEach((a) => {
-            if (a.author.id === identity.id || (identity.kind === 'self' && a.author.name === oldName && a.author.id === identity.owner)) a.author.name = name;
+            if (a.author.id === identity.id || (identity.kind === 'self' && a.author.name === oldName && a.author.id === identity.owner)) {
+              a.author.name = name;
+              changedArticles.push(a);
+            }
           });
+        }
+        if (SN.store) {
+          SN.store.saveIdentities(d.identities);
+          if (changedArticles.length) SN.store.saveArticleAuthors(changedArticles);
         }
         SN.toast('身份信息已更新');
       } else {
@@ -102,6 +110,7 @@
           since: '2026-12-20',
           color: colors[d.identities.length % colors.length]
         });
+        if (SN.store) SN.store.saveIdentities(d.identities);
         SN.toast('身份已创建');
       }
       SN.closeModal();
@@ -115,6 +124,7 @@
     const confirm = SN.qs('[data-confirm-delete]');
     if (confirm) confirm.addEventListener('click', () => {
       d.identities = d.identities.filter((i) => i.id !== identity.id);
+      if (SN.store) SN.store.saveIdentities(d.identities);
       SN.closeModal();
       render();
       SN.toast('身份已删除');

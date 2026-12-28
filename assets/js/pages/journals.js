@@ -20,17 +20,8 @@
                 <div class="jh-deadline"><b>${SN.esc(call.deadline.replace(/-/g, '.'))}</b><span>截稿日期 · 剩余 ${call.daysLeft} 天</span></div>
               </div>
               <div class="jh-call-status"><span class="badge">征稿中</span><span>已接收 <b>${call.submitted}</b> 篇稿件审核中</span><span class="dot">·</span><span>尚未出刊</span></div>
-              <div class="row" style="margin-top:22px"><a class="btn" href="publish.html">投稿应征 ${SN.icon('arrow')}</a><a class="btn btn--ghost" href="#past">查看往期季刊</a></div>
+              <div class="row" style="margin-top:22px"><button class="btn" type="button" data-open-call>应征本期季刊 ${SN.icon('arrow')}</button><a class="btn btn--ghost" href="#past">查看往期季刊</a></div>
             </div>
-          </div>
-        </div>
-      </section>
-
-      <section class="section--tight">
-        <div class="container">
-          <div class="callout">
-            <div><p class="eyebrow" style="color:#c9a15c">CALL FOR PAPERS · ${SN.esc(call.season)}</p><h3>「${SN.esc(call.theme)}」正在征稿</h3><p>已接收 ${call.submitted} 篇稿件，正在审核中。截稿日期 ${SN.esc(call.deadline)}；文章通过常规审核后自动进入本期季刊评审。</p></div>
-            <div><a class="btn" href="publish.html">投稿应征</a></div>
           </div>
         </div>
       </section>

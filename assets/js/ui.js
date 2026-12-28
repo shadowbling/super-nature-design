@@ -208,7 +208,8 @@
   /* ---------- article row ---------- */
   SN.articleRow = function (a, index, opts) {
     opts = opts || {};
-    const status = SN.statusOf(a.up, a.down);
+    const stats = SN.store ? SN.store.stats(a) : { up: a.up, down: a.down };
+    const status = SN.statusOf(stats.up, stats.down);
     const s = status.score;
     const abs = a.abstract || '';
     const compact = opts.compact;
@@ -224,7 +225,7 @@
       '<div class="article-row__foot"><a class="article-row__author" href="' + SN.authorHref(a.author) + '" target="_blank" rel="noopener">' + SN.avatar(a.author.name, a.author.color, 'sm') + '<span>' + SN.esc(a.author.name) + '</span><span class="dim">' + (a.author.kind === 'virtual' ? '虚拟身份' : '本尊') + '</span></a>' +
         '<span>' + a.tags.slice(0, 2).map((t) => '<a class="tag" href="library.html?tag=' + encodeURIComponent(t) + '">' + SN.esc(t) + '</a>').join(' ') + '</span>' +
         '<span>' + SN.icon('comment') + ' ' + (a.comments || 0) + '</span></div></div>' +
-      '<div class="article-row__side"><div class="article-row__score">' + s.toFixed(1) + '<small> 分</small></div><div class="article-row__votes">' + a.up + ' 赞 · ' + a.down + ' 踩</div><div class="article-row__tag">' + SN.statusBadge(status.label) + '</div></div>' +
+      '<div class="article-row__side"><div class="article-row__score">' + s.toFixed(1) + '<small> 分</small></div><div class="article-row__votes">' + stats.up + ' 赞 · ' + stats.down + ' 踩</div><div class="article-row__tag">' + SN.statusBadge(status.label) + '</div></div>' +
       '</article>';
   };
 
@@ -328,6 +329,130 @@
     });
   };
 
+  /* ---------- comment actions (article + channel) ---------- */
+  SN.commentListHtml = function (comments) {
+    const actions = (c, ci, ri) => {
+      const suffix = ri != null ? ' data-ri="' + ri + '"' : '';
+      return '<div class="comment__acts">' +
+        '<button type="button" class="' + (c.liked ? 'is-on' : '') + '" data-c-act="like" data-ci="' + ci + '"' + suffix + '>' + SN.icon('heart') + ' <span>' + (c.likes || 0) + '</span></button>' +
+        '<button type="button" class="' + (c.disliked ? 'is-on' : '') + '" data-c-act="down" data-ci="' + ci + '"' + suffix + '>踩</button>' +
+        '<button type="button" data-c-act="reply" data-ci="' + ci + '"' + suffix + '>回复</button>' +
+        '<button type="button" data-c-act="report" data-ci="' + ci + '"' + suffix + '>举报</button>' +
+        '</div>';
+    };
+    return (comments || []).map((c, ci) => {
+      const replies = (c.replies || []).map((r, ri) =>
+        '<div class="comment comment--reply" style="padding-bottom:0">' + SN.avatar(r.name, r.color || 'c1', 'sm') +
+        '<div class="comment__body"><div class="comment__head"><strong>' + SN.esc(r.name) + '</strong><span class="m">' + SN.esc(r.time || '') + '</span></div>' +
+        '<div class="comment__text">' + SN.esc(r.text) + '</div>' + actions(r, ci, ri) + '</div></div>').join('');
+      return '<div class="comment">' + SN.avatar(c.name, c.color || 'c1') +
+        '<div class="comment__body"><div class="comment__head"><strong>' + SN.esc(c.name) + '</strong><span class="m">' + SN.esc(c.time || '') + '</span></div>' +
+        '<div class="comment__text">' + SN.esc(c.text) + '</div>' + actions(c, ci, null) + replies + '</div></div>';
+    }).join('');
+  };
+
+  SN.mountComments = function (containerId, comments, onChange) {
+    const box = document.getElementById(containerId);
+    if (!box) return;
+    const paint = () => { box.innerHTML = SN.commentListHtml(comments); };
+    const persist = () => { if (typeof onChange === 'function') onChange(comments); };
+    box.onclick = (e) => {
+      const btn = e.target.closest('[data-c-act]');
+      if (!btn) return;
+      e.preventDefault();
+      if (!SN.auth.isLoggedIn()) { SN.openLogin('login'); return; }
+      const ci = Number(btn.dataset.ci);
+      const ri = btn.dataset.ri != null ? Number(btn.dataset.ri) : null;
+      const c = comments[ci];
+      if (!c) return;
+      const target = ri != null ? (c.replies || [])[ri] : c;
+      if (!target) return;
+      const act = btn.dataset.cAct;
+      if (act === 'like') {
+        target.likes = Number(target.likes) || 0;
+        if (target.liked) {
+          target.likes = Math.max(0, target.likes - 1);
+          target.liked = false;
+        } else {
+          target.likes += 1;
+          target.liked = true;
+          target.disliked = false;
+        }
+        paint(); persist();
+        return;
+      }
+      if (act === 'down') {
+        if (target.disliked) {
+          target.disliked = false;
+        } else {
+          if (target.liked) {
+            target.liked = false;
+            target.likes = Math.max(0, (Number(target.likes) || 0) - 1);
+          }
+          target.disliked = true;
+        }
+        paint(); persist();
+        return;
+      }
+      if (act === 'report') { SN.openReportModal(target.name); return; }
+      if (act === 'reply') {
+        SN.openModal('<h2>回复 ' + SN.esc(target.name) + '</h2><p class="m-sub">回复会立即展示；系统会先做 AI 敏感词检测，不再默认送管理员审核。</p>' +
+          '<form class="auth-form" data-comment-reply-form><div class="field"><label>回复内容</label><textarea class="textarea" name="reply" placeholder="写下你的回复…" style="min-height:90px" required></textarea></div><div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn btn--accent" type="submit">发布回复</button></div></form>');
+        const form = SN.qs('[data-comment-reply-form]');
+        if (form) form.addEventListener('submit', (ev) => {
+          ev.preventDefault();
+          const text = (form.querySelector('[name="reply"]').value || '').trim();
+          if (!text) { SN.toast('请填写回复内容'); return; }
+          c.replies = c.replies || [];
+          c.replies.push({ name: '用户10086', color: 'c1', time: '刚刚', text, likes: 0 });
+          SN.closeModal();
+          paint(); persist();
+          SN.toast('回复已发布 · AI 敏感词检测通过');
+        });
+      }
+    };
+    paint();
+  };
+
+  /* ---------- quarterly call: pick an existing article or write a new one ---------- */
+  SN.openCallModal = function (preselectId) {
+    if (!SN.auth.isLoggedIn()) { SN.openLogin('login'); return; }
+    const call = SN.data.currentCall;
+    const owned = SN.data.articles.filter((a) => {
+      if (a.author.kind === 'self') return a.author.id === 'u10086';
+      return SN.data.identities.some((i) => i.id === a.author.id && i.owner === 'u10086');
+    });
+    const submitted = SN.store ? SN.store.getCallSubmissions() : [];
+    const rows = owned.map((a) => `<label class="call-pick">
+      <input type="radio" name="call-article" value="${a.id}"${preselectId === a.id ? ' checked' : ''}>
+      <span class="call-pick__body"><strong>${SN.esc(a.title)}</strong><span class="call-pick__meta">${SN.zoneTag(a.zone)}<em>${SN.esc(a.no)}${a.journal ? ' · ' + SN.esc(a.journal) : ''}</em></span></span>
+      ${submitted.includes(a.id) ? '<span class="badge badge--pine">已应征</span>' : ''}
+    </label>`).join('');
+    SN.openModal(`<p class="eyebrow">CALL FOR PAPERS · ${SN.esc(call.season)}</p><h2 style="margin-top:8px">选择稿件应征「${SN.esc(call.theme)}」</h2>
+      <p class="m-sub">可以直接从往期稿件中选择一篇，也可以写一篇新稿。应征后文章会进入本期季刊候选池，投稿不会改变文章在文献库中的展示。</p>
+      <form class="auth-form" data-call-form>
+        ${rows ? `<div class="call-pick-list">${rows}</div>` : SN.empty('你还没有可应征的文章', '先写一篇新稿吧。')}
+        <div class="row" style="justify-content:space-between;margin-top:16px"><button class="btn btn--ghost" type="button" data-call-new>写一篇新稿</button><button class="btn btn--accent" type="submit">确认应征</button></div>
+      </form>
+      <p class="tiny muted" style="margin-top:10px">截稿日期 ${SN.esc(call.deadline)} · 当前已接收 ${call.submitted} 篇稿件审核中</p>`);
+    const form = SN.qs('[data-call-form]');
+    if (!form) return;
+    const newBtn = SN.qs('[data-call-new]');
+    if (newBtn) newBtn.addEventListener('click', () => {
+      SN.closeModal();
+      location.href = 'publish.html?call=2027-spring';
+    });
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const checked = form.querySelector('input[name="call-article"]:checked');
+      if (!checked) { SN.toast('请先选择一篇稿件，或写一篇新稿'); return; }
+      if (SN.store) SN.store.submitCall(checked.value);
+      SN.closeModal();
+      SN.toast('已应征本期季刊，等待编辑评审');
+      SN.qsa('[data-open-call]').forEach((b) => { if (b.dataset.openCall === checked.value) b.textContent = '已应征'; });
+    });
+  };
+
   SN.openPeopleModal = function (title, subtitle, peopleIds) {
     const people = (peopleIds && peopleIds.length ? peopleIds.map((id) => SN.person(id)) : SN.allPeople().slice(0, 8)).filter(Boolean);
     SN.openModal('<p class="eyebrow">PEOPLE / 用户</p><h2 style="margin-top:8px">' + title + '</h2><p class="m-sub">' + subtitle + '</p>' +
@@ -336,17 +461,16 @@
         return '<div class="person-row">' +
           '<a href="profile.html?id=' + encodeURIComponent(p.id) + '" target="_blank" rel="noopener">' + SN.avatar(p.name, p.color || 'c1', 'sm') + '</a>' +
           '<div><h4><a href="profile.html?id=' + encodeURIComponent(p.id) + '" target="_blank" rel="noopener">' + SN.esc(p.name) + '</a></h4><span class="p-handle">@' + SN.esc(p.handle || p.id) + ' · ' + SN.esc(p.role || '读者') + '</span><p class="p-bio">' + SN.esc(p.bio || '') + '</p></div>' +
-          '<div class="p-actions">' + (isUser ? '<span class="tiny dim">你自己</span>' : '<button class="btn btn--ghost btn--sm" type="button" data-follow-person>关注</button><a class="btn btn--quiet btn--sm" href="mailbox.html?section=dm&user=' + encodeURIComponent(p.id) + '">私信</a>') + '</div>' +
+          '<div class="p-actions">' + (isUser ? '<span class="tiny dim">你自己</span>' : '<button class="btn btn--ghost btn--sm ' + (SN.store && SN.store.isFollowing(p.id) ? 'is-following' : '') + '" type="button" data-follow-person="' + SN.esc(p.id) + '">' + (SN.store && SN.store.isFollowing(p.id) ? '已关注' : '关注') + '</button><a class="btn btn--quiet btn--sm" href="mailbox.html?section=dm&user=' + encodeURIComponent(p.id) + '">私信</a>') + '</div>' +
           '</div>';
       }).join('') + '</div>');
     SN.qsa('[data-follow-person]').forEach((b) => b.addEventListener('click', () => {
-      if (b.classList.contains('is-following')) {
-        b.classList.remove('is-following');
-        b.textContent = '关注';
-      } else {
-        b.classList.add('is-following');
-        b.textContent = '已关注';
-      }
+      if (!SN.auth.isLoggedIn()) { SN.openLogin('login'); return; }
+      const id = b.dataset.followPerson;
+      const next = SN.store ? SN.store.toggleFollow(id) : !b.classList.contains('is-following');
+      b.classList.toggle('is-following', next);
+      b.textContent = next ? '已关注' : '关注';
+      SN.toast(next ? '已关注，已加入关注列表' : '已取消关注');
     }));
   };
 

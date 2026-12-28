@@ -52,8 +52,10 @@
     const fallback = d.users.palala;
     const worksCount = user.works != null ? user.works : works.length;
     const followers = user.followers || 0;
-    const following = user.following || 0;
-    const likes = works.reduce((s, a) => s + a.up, 0);
+    const following = isSelf && SN.store ? SN.store.getFollows().length : (user.following || 0);
+    const likes = works.reduce((s, a) => s + (SN.store ? SN.store.stats(a).up : a.up), 0);
+    const isFollowing = !isSelf && SN.store ? SN.store.isFollowing(user.id) : false;
+    const isBlocked = !isSelf && SN.store ? SN.store.isBlocked(user.id) : false;
 
     const activity = [
       { text: '发表了《' + (works[0] ? works[0].title.slice(0, 16) + '…' : '新文章') + '》', time: '2 小时前', href: works[0] ? SN.articleHref(works[0]) : '#profile-body' },
@@ -88,7 +90,7 @@
           <div class="p-actions">
             ${isSelf
               ? `<a class="btn btn--ghost" href="settings.html">${SN.icon('settings')}编辑资料</a><a class="btn" href="publish.html">${SN.icon('plus')}投稿</a>`
-              : `<button class="btn" type="button" data-follow>关注</button><a class="btn btn--ghost" href="mailbox.html?section=dm&user=${encodeURIComponent(user.id)}">${SN.icon('message')}私信</a><button class="btn btn--quiet" type="button" data-block style="color:var(--danger)">拉黑</button>`}
+              : `<button class="btn ${isFollowing ? 'is-on' : ''}" type="button" data-follow>${isFollowing ? '已关注' : '关注'}</button><a class="btn btn--ghost" href="mailbox.html?section=dm&user=${encodeURIComponent(user.id)}">${SN.icon('message')}私信</a><button class="btn btn--quiet" type="button" data-block ${isBlocked ? 'disabled' : ''} style="color:var(--danger)">${isBlocked ? '已拉黑' : '拉黑'}</button>`}
           </div>
         </div>
 
@@ -125,9 +127,16 @@
 
     SN.qsa('[data-tab]').forEach((btn) => btn.addEventListener('click', () => { tab = btn.dataset.tab; render(); }));
     SN.qsa('[data-jump-tab]').forEach((btn) => btn.addEventListener('click', () => { tab = btn.dataset.jumpTab; render(); }));
-    SN.qsa('[data-follow]').forEach((b) => b.addEventListener('click', () => { b.textContent = '已关注'; b.classList.add('is-on'); SN.toast('已关注'); }));
+    SN.qsa('[data-follow]').forEach((b) => b.addEventListener('click', () => {
+      if (!SN.auth.isLoggedIn()) { SN.openLogin('login'); return; }
+      const next = SN.store ? SN.store.toggleFollow(user.id) : !b.classList.contains('is-on');
+      b.textContent = next ? '已关注' : '关注';
+      b.classList.toggle('is-on', next);
+      SN.toast(next ? '已关注，已加入关注列表' : '已取消关注');
+    }));
     SN.qsa('[data-block]').forEach((b) => b.addEventListener('click', () => {
       SN.openBlockModal(user.name, () => {
+        if (SN.store) SN.store.toggleBlock(user.id);
         b.textContent = '已拉黑';
         b.disabled = true;
         SN.toast('已拉黑 ' + user.name);

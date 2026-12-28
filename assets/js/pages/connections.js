@@ -4,7 +4,7 @@
   const params = new URLSearchParams(location.search);
   let tab = params.get('tab') === 'following' ? 'following' : 'followers';
   let query = '';
-  const followed = new Set(['palala', 'heimao', 'jingling']);
+  let followed = new Set(SN.store ? SN.store.getFollows() : ['palala', 'heimao', 'jingling']);
   const mutualBase = new Set(['palala', 'heimao']);
   const me = d.users.u10086;
 
@@ -20,7 +20,7 @@
   function render() {
     const people = allPeople();
     const list = people.filter((p) => {
-      if (tab === 'following') return followed.has(p.id) || ['night', 'salt', 'palala', 'heimao', 'jingling', 'airen'].includes(p.id);
+      if (tab === 'following') return followed.has(p.id);
       return true;
     }).filter((p) => !query || (p.name + p.handle + (p.bio || '')).toLowerCase().includes(query.toLowerCase()));
 
@@ -33,7 +33,7 @@
           <p class="lead" style="margin-top:12px">这里可以查看你的关注列表与关注者（观众）。点进任意用户可以看主页、关注或私信。列表为设计样例，计数为示例数据。</p>
           <div class="stat-grid" style="margin-top:24px;max-width:720px">
             <div class="stat-cell"><b>${SN.num(me.followers)}</b><span>关注者 / 观众</span></div>
-            <div class="stat-cell"><b>${me.following}</b><span>正在关注</span></div>
+            <div class="stat-cell"><b>${followed.size}</b><span>正在关注</span></div>
             <div class="stat-cell"><b>${followersMutual(people)}</b><span>互相关注</span></div>
             <div class="stat-cell"><b>${people.length}</b><span>示例用户</span></div>
           </div>
@@ -42,7 +42,7 @@
       <div class="container connections-grid">
         <aside class="connections-side">
           <button class="${tab === 'followers' ? 'is-active' : ''}" type="button" data-tab="followers"><span>关注者 / 观众</span><span class="n">${SN.num(me.followers)}</span></button>
-          <button class="${tab === 'following' ? 'is-active' : ''}" type="button" data-tab="following"><span>我的关注</span><span class="n">${me.following}</span></button>
+          <button class="${tab === 'following' ? 'is-active' : ''}" type="button" data-tab="following"><span>我的关注</span><span class="n">${followed.size}</span></button>
           <div class="filter-note" style="margin-top:16px"><b>关于观众</b><br>“关注者 / 观众”指关注了你的用户；公开文章与频道内容也计入阅读观众，但只有关注会进入这个列表。</div>
         </aside>
         <section class="connections-panel">
@@ -74,22 +74,11 @@
     }));
     SN.qsa('[data-follow-user]').forEach((b) => b.addEventListener('click', () => {
       const id = b.dataset.followUser;
-      if (followed.has(id)) {
-        followed.delete(id);
-        b.classList.remove('is-following', 'is-mutual');
-        b.textContent = '关注';
-      } else {
-        followed.add(id);
-        b.classList.add('is-following');
-        if (mutualBase.has(id)) {
-          b.classList.add('is-mutual');
-          b.textContent = '已互关';
-        } else {
-          b.classList.remove('is-mutual');
-          b.textContent = '已关注';
-        }
-      }
-      SN.toast(followed.has(id) ? (mutualBase.has(id) ? '已互关' : '已关注') : '已取消关注');
+      const next = SN.store ? SN.store.toggleFollow(id) : !followed.has(id);
+      followed = new Set(SN.store ? SN.store.getFollows() : (next ? [...followed, id] : [...followed].filter((x) => x !== id)));
+      const isMutual = followed.has(id) && mutualBase.has(id);
+      render();
+      SN.toast(followed.has(id) ? (isMutual ? '已互关' : '已关注') : '已取消关注');
     }));
     const search = document.getElementById('people-search');
     if (search) {
@@ -104,7 +93,6 @@
   }
 
   function followersMutual(people) {
-    const mutual = people.filter((p) => followed.has(p.id) && ['palala', 'heimao', 'jingling'].includes(p.id));
-    return Math.max(12, mutual.length + 9);
+    return people.filter((p) => followed.has(p.id) && mutualBase.has(p.id)).length;
   }
 })();

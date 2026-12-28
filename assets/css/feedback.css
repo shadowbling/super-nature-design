@@ -1,4 +1,4 @@
-﻿/* ============================================================
+/* ============================================================
    Feedback round — identity pages, profile decoration,
    connections, private chat, people lists, working filters
    ============================================================ */
@@ -709,3 +709,52 @@ button.stat-cell {
 }
 
 .p-actions .btn.is-mutual { border-color: #c9ded2; background: var(--pine-soft); color: var(--pine); }
+
+/* article keywords below abstract */
+.article-keywords {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 0 0 26px;
+  padding: 11px 0;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+}
+.article-keywords > span {
+  flex: none;
+  padding-top: 4px;
+  color: var(--ink-4);
+  font-family: var(--mono);
+  font-size: 8px;
+  letter-spacing: 0.08em;
+}
+.article-keywords > div { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* quarterly call picker */
+.call-pick-list {
+  max-height: 300px;
+  margin-top: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--rule);
+}
+.call-pick {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: start;
+  padding: 12px;
+  border-bottom: 1px solid var(--rule);
+  cursor: pointer;
+}
+.call-pick:last-child { border-bottom: 0; }
+.call-pick:hover { background: var(--surface-2); }
+.call-pick input { margin-top: 2px; accent-color: var(--accent); }
+.call-pick__body { min-width: 0; }
+.call-pick__body > strong { display: block; color: var(--ink); font-size: 12px; font-weight: 500; line-height: 1.55; }
+.call-pick__meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 4px; color: var(--ink-4); font-family: var(--mono); font-size: 8px; }
+.call-pick__meta .zone-tag { margin: 0; }
+.call-pick__meta em { font-style: normal; }
+.call-pick .badge { margin-top: 1px; white-space: nowrap; }
+
+/* comment reaction buttons */
+.comment__acts button.is-on { color: var(--accent); }

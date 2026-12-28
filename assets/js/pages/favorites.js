@@ -4,7 +4,9 @@
 
   window.SN_PAGE = function () {
     if (!SN.auth.isLoggedIn()) { document.getElementById('main').innerHTML = SN.auth.gate('登录后查看收藏夹', '该页面包含账号相关内容，登录后即可查看和操作。'); return; }
-    const saved = [d.articles[0], d.articles[3], d.articles[6], d.articles[8], d.articles[13]];
+    const fallbackIds = [d.articles[0], d.articles[3], d.articles[6], d.articles[8], d.articles[13]].map((a) => a.id);
+    const ids = SN.store ? SN.store.getFavorites() : fallbackIds;
+    const saved = ids.map((id) => SN.article(id)).filter(Boolean);
     const main = document.getElementById('main');
     main.innerHTML = `
       <section class="page-head">
@@ -20,8 +22,8 @@
         </aside>
         <div>
           <div class="simple-toolbar"><div class="left"><span>按收藏时间排序</span><span>·</span><span>仅自己可见</span></div><div class="right"><button class="btn btn--quiet btn--sm">批量管理</button></div></div>
-          <div class="article-list" style="margin-top:0">${saved.map((a, i) => SN.articleRow(a, i + 1)).join('')}</div>
-          ${SN.pagination(saved.length, 1, 1)}
+          <div class="article-list" style="margin-top:0">${saved.length ? saved.map((a, i) => SN.articleRow(a, i + 1)).join('') : SN.empty('收藏夹还是空的', '在文章阅读页点击“收藏”，文章会出现在这里。')}</div>
+          ${saved.length ? SN.pagination(saved.length, 1, 1) : ''}
         </div>
       </div>`;
 

@@ -61,6 +61,11 @@
       if (login) SN.openLogin('login');
       const register = e.target.closest('[data-open-register]');
       if (register) SN.openLogin('register');
+      const call = e.target.closest('[data-open-call]');
+      if (call) {
+        e.preventDefault();
+        SN.openCallModal(call.dataset.openCall || null);
+      }
     });
   }
 

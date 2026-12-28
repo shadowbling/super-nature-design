@@ -6,21 +6,39 @@
   const article = SN.article(id) || d.articles[0];
   let guest = params.get('guest') === '1' || !SN.auth.isLoggedIn();
   const owner = params.get('owner') === '1' && SN.auth.isLoggedIn();
-  let liked = false;
-  let disliked = false;
-  let saved = false;
-  let subscribed = false;
-
-  const comments = [
+  const fallbackComments = [
     { name: '帕拉拉', color: 'c2', time: '2 小时前', text: '“可引用性不是学术化的装饰，而是让后来者能够安全误读的基础设施”——这句我想抄进下一期编辑手记。', likes: 12, replies: [
-      { name: '用户10086', color: 'c1', time: '1 小时前', text: '抄，记得标注来源。' }
+      { name: '用户10086', color: 'c1', time: '1 小时前', text: '抄，记得标注来源。', likes: 2 }
     ] },
     { name: '黑猫不睡', color: 'c3', time: '3 小时前', text: '有一个小问题：如果作者本人后来修改了设定，旧文章的引用关系要不要保留？现在的编号体系好像没有版本号。', likes: 8, replies: [] },
     { name: '绿叶教授', color: 'c3', time: '5 小时前', text: '同意代价那一段，但“灵力像体力、魔力像信用”这个二分有点太干净了。西幻里也有把魔力写成天赋血脉的。', likes: 5, replies: [
-      { name: '用户10086', color: 'c1', time: '4 小时前', text: '是的，文中是理想型，不是历史分期。后面会补一段边界说明。' }
+      { name: '用户10086', color: 'c1', time: '4 小时前', text: '是的，文中是理想型，不是历史分期。后面会补一段边界说明。', likes: 3 }
     ] },
     { name: '某位炼金学者', color: 'c4', time: '昨天 22:14', text: '从实验记录的角度看，“代价”最好能被计量，否则读者无法判断一次选择到底有多重。', likes: 3, replies: [] }
   ];
+  const commentScope = 'article:' + article.id;
+  let comments = SN.store ? SN.store.getComments(commentScope, fallbackComments) : fallbackComments;
+  const initialStats = SN.store ? SN.store.stats(article) : { me: null, up: article.up, down: article.down };
+  let liked = initialStats.me === 'up';
+  let disliked = initialStats.me === 'down';
+  let saved = SN.store ? SN.store.isFavorite(article.id) : false;
+  const followTarget = SN.store ? SN.store.followTargetOfAuthor(article.author) : null;
+  const canSubscribe = !!followTarget && followTarget !== 'u10086';
+  let subscribed = canSubscribe && SN.store ? SN.store.isFollowing(followTarget) : false;
+
+  function saveComments() {
+    if (SN.store) SN.store.setComments(commentScope, comments);
+  }
+
+  function commentCount() {
+    return comments.reduce((n, c) => n + 1 + (c.replies || []).length, 0);
+  }
+
+  function commentsChanged() {
+    saveComments();
+    const el = document.getElementById('comment-count');
+    if (el) el.textContent = commentCount();
+  }
 
   function relationHtml(ids, label) {
     if (!ids || !ids.length) return '';
@@ -37,11 +55,17 @@
   }
 
   function render() {
-    const status = SN.statusOf(article.up, article.down);
+    const stats = SN.store ? SN.store.stats(article) : { me: null, up: article.up, down: article.down };
+    liked = stats.me === 'up';
+    disliked = stats.me === 'down';
+    saved = SN.store ? SN.store.isFavorite(article.id) : false;
+    subscribed = canSubscribe && SN.store ? SN.store.isFollowing(followTarget) : false;
+    const status = SN.statusOf(stats.up, stats.down);
     const score = status.score;
     const headings = bodyHeadings();
     const z = SN.zone(article.zone);
     const fullBody = SN.articleBody(article);
+    document.title = article.title + ' · Super Nature';
     const guestTeaser = article.body
       ? article.body.filter((b) => b.t === 'p').slice(0, 2).map((b) => `<p>${SN.esc(b.x)}</p>`).join('')
       : `<p>${SN.esc(article.abstract)}</p>`;
@@ -63,10 +87,11 @@
             <div class="article-byline">
               ${SN.avatar(article.author.name, article.author.color, 'lg')}
               <div class="who"><strong><a href="${SN.authorHref(article.author)}" target="_blank" rel="noopener">${SN.esc(article.author.name)}</a></strong><span>${article.author.kind === 'virtual' ? '虚拟身份' : '本尊身份'} · ${SN.date(article.date)} 投稿</span></div>
-              <div class="meta"><span>${SN.num(article.views)} 阅读</span><span>${article.comments} 评论</span><span>${article.up} 赞 · ${article.down} 踩</span></div>
+              <div class="meta"><span>${SN.num(article.views)} 阅读</span><span>${article.comments} 评论</span><span>${stats.up} 赞 · ${stats.down} 踩</span></div>
             </div>
 
             <div class="article-abstract"><h4>摘要 / ABSTRACT</h4><p>${SN.esc(article.abstract)}</p></div>
+            <div class="article-keywords"><span>关键词 / KEYWORDS</span><div>${article.tags.map((t) => `<a class="tag" href="library.html?tag=${encodeURIComponent(t)}">${SN.esc(t)}</a>`).join('')}</div></div>
 
             <div class="article-body">${guest ? guestTeaser : fullBody}</div>
 
@@ -75,11 +100,11 @@
             ${owner ? `<div class="notice" style="margin-top:24px">你正在以作者视图阅读自己的文章。作者视图不显示点赞、点踩，改为撤回与修改。</div>` : ''}
 
             <div class="article-actions">
-              ${owner ? `<a class="btn btn--ghost" href="publish.html?edit=${article.id}">${SN.icon('edit')}修改并重新送审</a><button class="btn btn--ghost" data-withdraw>${SN.icon('trash')}撤回文章</button><span class="grow"></span><a class="btn" href="journals.html">${SN.icon('layers')}应征本期季刊</a>` : `
-                <button class="btn btn--ghost ${liked ? 'is-on' : ''}" data-vote="up">${SN.icon('heart')} 赞 <span data-up>${article.up}</span></button>
-                <button class="btn btn--ghost ${disliked ? 'is-on' : ''}" data-vote="down">${SN.icon('arrowDown')} 踩 <span data-down>${article.down}</span></button>
+              ${owner ? `<a class="btn btn--ghost" href="publish.html?edit=${article.id}">${SN.icon('edit')}修改并重新送审</a><button class="btn btn--ghost" data-withdraw>${SN.icon('trash')}撤回文章</button><span class="grow"></span><button class="btn" type="button" data-open-call="${article.id}">${SN.icon('layers')}应征本期季刊</button>` : `
+                <button class="btn btn--ghost ${liked ? 'is-on' : ''}" data-vote="up">${SN.icon('heart')} 赞 <span data-up>${stats.up}</span></button>
+                <button class="btn btn--ghost ${disliked ? 'is-on' : ''}" data-vote="down">${SN.icon('arrowDown')} 踩 <span data-down>${stats.down}</span></button>
                 <button class="btn btn--ghost ${saved ? 'is-on' : ''}" data-save>${SN.icon('bookmark')}${saved ? '已收藏' : '收藏'}</button>
-                <button class="btn btn--ghost ${subscribed ? 'is-on' : ''}" data-subscribe>${SN.icon('bell')}${subscribed ? '已订阅' : '订阅'}</button>
+                <button class="btn btn--ghost ${subscribed ? 'is-on' : ''}" data-subscribe${canSubscribe ? '' : ' disabled'}>${SN.icon('bell')}${!canSubscribe ? '作者是你' : subscribed ? '已订阅' : '订阅'}</button>
                 <a class="btn btn--ghost" href="publish.html?target=${encodeURIComponent(article.no)}&mode=debate">${SN.icon('flag')}发起论战</a>
                 <button class="btn btn--quiet" data-report>${SN.icon('flag')}举报</button>
                 <button class="btn btn--quiet" data-open-likers>谁赞过</button>
@@ -94,20 +119,17 @@
           </article>
 
           <section class="comment-section">
-            <div class="section-head"><div><p class="eyebrow">DISCUSSION</p><h2>评论 <span class="small muted" style="font-family:var(--sans);font-weight:400">${comments.length + 2} 条</span></h2></div><span class="small muted">按热度排序</span></div>
-            <div class="comment-form">${SN.avatar('用户10086', 'c1')}<div style="flex:1"><textarea class="textarea" placeholder="写下你的看法。引用他人观点时，请标注文章编号。"></textarea><div class="cf-foot"><span class="tiny muted">支持 Markdown · 请友善讨论</span><button class="btn btn--sm" data-comment>发表评论</button></div></div></div>
-            <div style="margin-top:6px">${comments.map((c) => `
-              <div class="comment">${SN.avatar(c.name, c.color)}<div class="comment__body"><div class="comment__head"><strong>${SN.esc(c.name)}</strong><span class="m">${c.time}</span></div><div class="comment__text">${SN.esc(c.text)}</div><div class="comment__acts"><button>${SN.icon('heart')} ${c.likes}</button><button>踩</button><button>回复</button><button>举报</button></div>
-                ${c.replies.map((r) => `<div class="comment comment--reply" style="padding-bottom:0">${SN.avatar(r.name, 'c1', 'sm')}<div class="comment__body"><div class="comment__head"><strong>${SN.esc(r.name)}</strong><span class="m">${r.time}</span></div><div class="comment__text">${SN.esc(r.text)}</div><div class="comment__acts"><button>${SN.icon('heart')} 2</button><button>踩</button><button>回复</button></div></div></div>`).join('')}
-              </div></div>`).join('')}</div>
+            <div class="section-head"><div><p class="eyebrow">DISCUSSION</p><h2>评论 <span class="small muted" style="font-family:var(--sans);font-weight:400"><span id="comment-count">${commentCount()}</span> 条</span></h2></div><span class="small muted">按热度排序</span></div>
+            <div class="comment-form">${SN.avatar('用户10086', 'c1')}<div style="flex:1"><textarea class="textarea" id="comment-input" placeholder="写下你的看法。引用他人观点时，请标注文章编号。"></textarea><div class="cf-foot"><span class="tiny muted">支持 Markdown · 请友善讨论 · 发布前自动做 AI 敏感词检测</span><button class="btn btn--sm" data-comment>发表评论</button></div></div></div>
+            <div id="comment-list" style="margin-top:6px"></div>
           </section>
         </div>
 
         <aside class="article-side">
           <div class="panel">
             <h4>评分 / SCORE</h4>
-            <div class="score-box" style="padding:14px;gap:14px"><div class="score-box__num" style="font-size:38px">${score.toFixed(1)}</div><div class="score-box__meta"><div>${status.label} · 有效票 ${article.up + article.down}</div><div class="score-box__bar"><span style="width:${Math.max(4, Math.min(100, (score + 12.5) / 25 * 100))}%"></span></div><div>K=12.5 · C=15</div></div></div>
-            <dl class="data-list" style="margin-top:12px"><div class="data-row"><dt>有效赞</dt><dd>${article.up}</dd></div><div class="data-row"><dt>有效踩</dt><dd>${article.down}</dd></div><div class="data-row"><dt>总票数</dt><dd>${article.up + article.down}</dd></div><div class="data-row"><dt>状态</dt><dd>${status.label}</dd></div></dl>
+            <div class="score-box" style="padding:14px;gap:14px"><div class="score-box__num" style="font-size:38px">${score.toFixed(1)}</div><div class="score-box__meta"><div>${status.label} · 有效票 ${stats.up + stats.down}</div><div class="score-box__bar"><span style="width:${Math.max(4, Math.min(100, (score + 12.5) / 25 * 100))}%"></span></div><div>K=12.5 · C=15</div></div></div>
+            <dl class="data-list" style="margin-top:12px"><div class="data-row"><dt>有效赞</dt><dd>${stats.up}</dd></div><div class="data-row"><dt>有效踩</dt><dd>${stats.down}</dd></div><div class="data-row"><dt>总票数</dt><dd>${stats.up + stats.down}</dd></div><div class="data-row"><dt>状态</dt><dd>${status.label}</dd></div></dl>
             <div class="row" style="gap:14px;margin-top:10px"><button class="text-link" style="border:0;background:none;padding:0" type="button" data-open-likers>谁赞过 ${SN.icon('arrow')}</button><button class="text-link" style="border:0;background:none;padding:0" type="button" data-open-dislikers>谁踩过</button></div>
             <a class="text-link" style="margin-top:10px" href="about.html#scoring">评分细则 ${SN.icon('arrow')}</a>
           </div>
@@ -116,10 +138,6 @@
             <h4>关系 / RELATIONS</h4>
             ${relationHtml(article.cited, '引用') || '<p class="small muted">本文暂未引用站内文章。</p>'}
             ${relationHtml(article.citedBy, '被引用') || '<p class="small muted" style="margin-top:8px">暂无文章引用本文。</p>'}
-          </div>
-          <div class="panel">
-            <h4>关键词 / TAGS</h4>
-            <div class="row" style="gap:6px">${article.tags.map((t) => `<a class="tag" href="library.html?tag=${encodeURIComponent(t)}">${SN.esc(t)}</a>`).join('')}</div>
           </div>
           <div class="panel">
             <h4>作者</h4>
@@ -144,22 +162,33 @@
       location.href = 'article.html?id=' + encodeURIComponent(article.id);
     }));
     SN.qsa('[data-vote]').forEach((btn) => btn.addEventListener('click', () => {
-      if (btn.dataset.vote === 'up') { liked = !liked; if (liked && disliked) disliked = false; }
-      else { disliked = !disliked; if (disliked && liked) liked = false; }
+      if (!SN.auth.isLoggedIn()) { SN.openLogin('login'); return; }
+      const next = SN.store ? SN.store.toggleReaction(article.id, btn.dataset.vote, article.up, article.down) : null;
       render();
-      SN.toast(btn.dataset.vote === 'up' ? (liked ? '已点赞' : '已取消点赞') : (disliked ? '已点踩' : '已取消点踩'));
+      if (next) SN.toast(next.me === 'up' ? '已点赞' : next.me === 'down' ? '已点踩' : btn.dataset.vote === 'up' ? '已取消点赞' : '已取消点踩');
     }));
     const save = SN.qs('[data-save]');
-    if (save) save.addEventListener('click', () => { saved = !saved; render(); SN.toast(saved ? '已加入收藏夹' : '已取消收藏'); });
+    if (save) save.addEventListener('click', () => {
+      if (!SN.auth.isLoggedIn()) { SN.openLogin('login'); return; }
+      const next = SN.store ? SN.store.toggleFavorite(article.id) : !saved;
+      render();
+      SN.toast(next ? '已加入收藏夹' : '已取消收藏');
+    });
     const sub = SN.qs('[data-subscribe]');
-    if (sub) sub.addEventListener('click', () => { subscribed = !subscribed; render(); SN.toast(subscribed ? '已订阅作者' : '已取消订阅'); });
+    if (sub) sub.addEventListener('click', () => {
+      if (!SN.auth.isLoggedIn()) { SN.openLogin('login'); return; }
+      if (!canSubscribe) { SN.toast('这是你自己的文章，无需订阅'); return; }
+      const next = SN.store ? SN.store.toggleFollow(followTarget) : !subscribed;
+      render();
+      SN.toast(next ? '已订阅作者，已加入关注列表' : '已取消订阅');
+    });
     const report = SN.qs('[data-report]');
     if (report) report.addEventListener('click', reportModal);
     SN.qsa('[data-open-likers]').forEach((b) => b.addEventListener('click', () => {
-      SN.openPeopleModal('赞过这篇文章的人', '共 ' + article.up + ' 人赞过。这里展示最近 6 位（示例数据）。', SN.allPeople().slice(0, 6).map((p) => p.id));
+      SN.openPeopleModal('赞过这篇文章的人', '共 ' + stats.up + ' 人赞过。这里展示最近 6 位（示例数据）。', SN.allPeople().slice(0, 6).map((p) => p.id));
     }));
     SN.qsa('[data-open-dislikers]').forEach((b) => b.addEventListener('click', () => {
-      SN.openPeopleModal('踩过这篇文章的人', '共 ' + article.down + ' 人踩过。这里展示最近 6 位（示例数据）。', SN.allPeople().slice(0, 6).map((p) => p.id));
+      SN.openPeopleModal('踩过这篇文章的人', '共 ' + stats.down + ' 人踩过。这里展示最近 6 位（示例数据）。', SN.allPeople().slice(0, 6).map((p) => p.id));
     }));
     const withdraw = SN.qs('[data-withdraw]');
     if (withdraw) withdraw.addEventListener('click', () => {
@@ -173,8 +202,19 @@
       try { navigator.clipboard.writeText(cite); } catch (e) { /* ignore */ }
       SN.toast('引用格式已复制');
     });
+    if (SN.mountComments) SN.mountComments('comment-list', comments, commentsChanged);
     const commentBtn = SN.qs('[data-comment]');
-    if (commentBtn) commentBtn.addEventListener('click', () => SN.toast('评论已提交，等待审核（演示）'));
+    const commentInput = document.getElementById('comment-input');
+    if (commentBtn && commentInput) commentBtn.addEventListener('click', () => {
+      if (!SN.auth.isLoggedIn()) { SN.openLogin('login'); return; }
+      const text = commentInput.value.trim();
+      if (!text) { SN.toast('请先写下评论'); commentInput.focus(); return; }
+      comments.push({ name: '用户10086', color: 'c1', time: '刚刚', text, likes: 0, replies: [] });
+      commentInput.value = '';
+      commentsChanged();
+      if (SN.mountComments) SN.mountComments('comment-list', comments, commentsChanged);
+      SN.toast('评论已发布 · AI 敏感词检测通过');
+    });
 
     /* reading progress */
     const progress = document.getElementById('toc-progress');

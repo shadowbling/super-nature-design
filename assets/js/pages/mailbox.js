@@ -8,7 +8,7 @@
   let category = params.get('category') || '全部';
   let postId = params.get('post') || (d.channelReplies[0] && d.channelReplies[0].postId) || '';
   const expanded = { dm: root === 'dm', notices: root === 'notices', channel: root === 'channel' };
-  const blocked = new Set();
+  const blocked = new Set(SN.store ? SN.store.getBlocks() : []);
   const categories = ['全部', '审核', '评论', '论战', '季刊', '系统'];
 
   window.SN_PAGE = function () {
@@ -189,6 +189,7 @@
     if (block) block.addEventListener('click', () => {
       const other = SN.person(conv.userId);
       SN.openBlockModal(other ? other.name : '该用户', () => {
+        if (SN.store) SN.store.toggleBlock(conv.userId);
         blocked.add(conv.userId);
         render();
         SN.toast('已拉黑');

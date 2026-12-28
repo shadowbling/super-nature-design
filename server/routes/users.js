@@ -3,8 +3,10 @@
 const crypto = require('node:crypto');
 const { db, nowIso, randomId, transaction } = require('../db');
 const { AppError, requireString, optionalString, sendJson, readJsonBody } = require('../http');
-const { requireUser, currentUser } = require('../auth');
-const { buildSnapshot, fmtDate, parseJson } = require('../domain');
+const {
+  requireUser, currentUser, verifyPassword, hashPassword, clearUserSession, sessionToken, USER_COOKIE
+} = require('../auth');
+const { buildSnapshot, fmtDate, parseJson, currentRule, qualityFor } = require('../domain');
 
 const COLORS = ['c1','c2','c3','c4','c5','c6','c7','c8','c9'];
 const PROFILE_THEMES = ['forest','vermilion','indigo','gold','violet'];
@@ -52,6 +54,74 @@ function identityJson(row) {
     id: row.id, name: row.name, kind: row.kind, owner: row.owner_id,
     role: row.kind === 'virtual' ? '虚拟身份' : '本尊', desc: row.bio || '', works: undefined,
     since: fmtDate(row.joined_at), color: row.color || 'c1', avatar: row.avatar || String(row.name).slice(0, 1)
+  };
+}
+
+function buildAccountExport(userId) {
+  const user = db.prepare(`SELECT id, handle, nickname, email, phone, avatar, color, bio, role_label, status,
+      email_verified_at, phone_verified_at, privacy_json, settings_json, titles_json, joined_at, last_login_at, last_login_ip,
+      created_at, updated_at, deleted_at
+    FROM users WHERE id=?`).get(userId);
+  if (!user) throw new AppError(404, 'user_not_found', '用户不存在');
+  const map = (sql, args = []) => db.prepare(sql).all(...args).map((row) => {
+    const out = {};
+    for (const [k, v] of Object.entries(row)) {
+      const key = k.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
+      out[key] = v;
+    }
+    return out;
+  });
+  const articles = map(`SELECT a.id, a.article_no, a.zone, a.title, a.subtitle, a.abstract, a.body_text, a.body_json,
+      a.status, a.quality_state, a.score, a.up_count, a.down_count, a.views, a.comment_count, a.published_at, a.created_at, a.updated_at,
+      CASE WHEN a.author_identity_id IN (SELECT id FROM identities WHERE owner_id=?) THEN 'primary' ELSE 'coauthor' END AS my_role
+    FROM articles a WHERE a.deleted_at IS NULL AND (
+      a.author_identity_id IN (SELECT id FROM identities WHERE owner_id=?)
+      OR EXISTS (SELECT 1 FROM article_authors aa JOIN identities i ON i.id=aa.identity_id
+        WHERE aa.article_id=a.id AND aa.status='accepted' AND i.owner_id=?)
+    ) ORDER BY a.created_at DESC`, [userId, userId, userId]).map((row) => ({ ...row, bodyJson: parseJson(row.bodyJson, null) }));
+  return {
+    exportVersion: 1,
+    exportedAt: new Date().toISOString(),
+    account: {
+      id: user.id, handle: user.handle, nickname: user.nickname, email: user.email, phone: user.phone,
+      avatar: user.avatar, color: user.color, bio: user.bio, roleLabel: user.role_label,
+      status: user.status, emailVerifiedAt: user.email_verified_at, phoneVerifiedAt: user.phone_verified_at,
+      privacy: parseJson(user.privacy_json, {}), settings: parseJson(user.settings_json, {}), titles: parseJson(user.titles_json, []),
+      joinedAt: user.joined_at, lastLoginAt: user.last_login_at, lastLoginIp: user.last_login_ip,
+      createdAt: user.created_at, updatedAt: user.updated_at
+    },
+    identities: map(`SELECT id, name, kind, bio, avatar, color, role_label, works_base, joined_at, frozen_at, deleted_at, deleted_alias, created_at, updated_at
+      FROM identities WHERE owner_id=? ORDER BY joined_at ASC`, [userId]),
+    articles,
+    comments: map(`SELECT id, scope_type, scope_id, parent_id, content, like_count, dislike_count, status, created_at, updated_at
+      FROM comments WHERE author_user_id=? AND status<>'deleted' ORDER BY created_at DESC`, [userId]),
+    channelPosts: map(`SELECT id, title, excerpt, body_json, status, pinned, locked, view_count, like_count, comment_count, created_at, updated_at
+      FROM posts WHERE author_user_id=? AND deleted_at IS NULL ORDER BY created_at DESC`, [userId]),
+    coauthorRelations: map(`SELECT aa.article_id, a.title, aa.identity_id, i.name AS identity_name, aa.role, aa.status, aa.contribution, aa.created_at, aa.updated_at
+      FROM article_authors aa JOIN articles a ON a.id=aa.article_id JOIN identities i ON i.id=aa.identity_id
+      WHERE i.owner_id=? ORDER BY aa.created_at DESC`, [userId]),
+    favoriteFolders: map('SELECT id, name, sort_order, created_at, updated_at FROM favorite_folders WHERE user_id=? ORDER BY sort_order, created_at', [userId]),
+    favorites: map(`SELECT f.article_id, f.folder_id, f.created_at, a.title, a.article_no, a.zone
+      FROM favorites f LEFT JOIN articles a ON a.id=f.article_id WHERE f.user_id=? ORDER BY f.created_at DESC`, [userId]),
+    following: map(`SELECT f.followee_id AS user_id, u.nickname AS name, u.handle, f.created_at
+      FROM follows f LEFT JOIN users u ON u.id=f.followee_id WHERE f.follower_id=? ORDER BY f.created_at DESC`, [userId]),
+    followers: map(`SELECT f.follower_id AS user_id, u.nickname AS name, u.handle, f.created_at
+      FROM follows f LEFT JOIN users u ON u.id=f.follower_id WHERE f.followee_id=? ORDER BY f.created_at DESC`, [userId]),
+    blocks: map(`SELECT b.blocked_user_id AS user_id, u.nickname AS name, u.handle, b.created_at
+      FROM blocks b LEFT JOIN users u ON u.id=b.blocked_user_id WHERE b.user_id=? ORDER BY b.created_at DESC`, [userId]),
+    readHistory: map(`SELECT rh.article_id, a.title, a.article_no, rh.last_viewed_at, rh.view_count
+      FROM read_history rh LEFT JOIN articles a ON a.id=rh.article_id WHERE rh.user_id=? ORDER BY rh.last_viewed_at DESC`, [userId]),
+    notifications: map(`SELECT id, kind, title, body, link, from_label, severity, read_at, created_at
+      FROM notifications WHERE user_id=? ORDER BY created_at DESC`, [userId]),
+    articleReactions: map('SELECT article_id, type, created_at, updated_at FROM article_reactions WHERE user_id=? ORDER BY created_at DESC', [userId]),
+    commentReactions: map('SELECT comment_id, type, created_at, updated_at FROM comment_reactions WHERE user_id=? ORDER BY created_at DESC', [userId]),
+    postReactions: map('SELECT post_id, type, created_at, updated_at FROM post_reactions WHERE user_id=? ORDER BY created_at DESC', [userId]),
+    reports: map(`SELECT id, target_type, target_id, target_label_snapshot, reason_code, reason_text, status, priority, resolution, created_at, resolved_at
+      FROM reports WHERE reporter_user_id=? ORDER BY created_at DESC`, [userId]),
+    appeals: map(`SELECT id, sanction_id, target_type, target_id, target_label_snapshot, reason, status, resolution, created_at, resolved_at
+      FROM appeals WHERE user_id=? ORDER BY created_at DESC`, [userId]),
+    sanctions: map(`SELECT id, type, scope, target_id, reason, start_at, end_at, permanent, status, created_at
+      FROM sanctions WHERE user_id=? ORDER BY created_at DESC`, [userId])
   };
 }
 
@@ -121,6 +191,107 @@ function register(router) {
     const fresh = db.prepare('SELECT * FROM users WHERE id=?').get(user.id);
     const snap = buildSnapshot(fresh);
     return sendJson(ctx.res, 200, { user: snap.auth.user });
+  });
+
+  router.add('POST', '/api/me/export', async (ctx) => {
+    const user = requireUser(ctx.req);
+    const body = await readJsonBody(ctx.req);
+    const password = requireString(body.password, '当前密码', 1, 128);
+    if (!verifyPassword(password, user.password_hash)) throw new AppError(403, 'wrong_password', '当前密码不正确');
+    const payload = JSON.stringify(buildAccountExport(user.id), null, 2);
+    const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+    ctx.res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Disposition': `attachment; filename="super-nature-export-${stamp}.json"`,
+      'Content-Length': Buffer.byteLength(payload),
+      'Cache-Control': 'no-store'
+    });
+    ctx.res.end(payload);
+  });
+
+  router.add('POST', '/api/me/delete', async (ctx) => {
+    const user = requireUser(ctx.req);
+    const body = await readJsonBody(ctx.req);
+    const password = requireString(body.password, '当前密码', 1, 128);
+    const confirmation = requireString(body.confirmation, '确认文本', 1, 30);
+    if (db.prepare('SELECT 1 FROM admins WHERE user_id=?').get(user.id)) {
+      throw new AppError(422, 'admin_account', '管理员账号请先由超级管理员解除关联后再注销');
+    }
+    if (confirmation !== '注销账号') throw new AppError(422, 'confirmation_required', '请输入“注销账号”确认注销');
+    if (!verifyPassword(password, user.password_hash)) throw new AppError(403, 'wrong_password', '当前密码不正确');
+    const now = nowIso();
+    const token = sessionToken(ctx.req, USER_COOKIE);
+    const identities = db.prepare('SELECT id FROM identities WHERE owner_id=?').all(user.id).map((r) => r.id);
+    let removed = null;
+    let anonName = '';
+    transaction(() => {
+      const conversationIds = db.prepare('SELECT DISTINCT conversation_id FROM conversation_members WHERE user_id=?').all(user.id).map((r) => r.conversation_id);
+      for (const cid of conversationIds) {
+        db.prepare('DELETE FROM messages WHERE conversation_id=?').run(cid);
+        db.prepare('DELETE FROM conversation_members WHERE conversation_id=?').run(cid);
+        db.prepare('DELETE FROM conversations WHERE id=?').run(cid);
+      }
+      db.prepare("DELETE FROM article_authors WHERE status IN ('invited','declined') AND (identity_id IN (SELECT id FROM identities WHERE owner_id=?) OR invited_by_user_id=?)").run(user.id, user.id);
+      db.prepare('UPDATE article_authors SET contribution=NULL WHERE identity_id IN (SELECT id FROM identities WHERE owner_id=?)').run(user.id);
+      const rule = currentRule();
+      const articleReactions = db.prepare('SELECT article_id, type FROM article_reactions WHERE user_id=?').all(user.id);
+      for (const reaction of articleReactions) {
+        const article = db.prepare('SELECT * FROM articles WHERE id=?').get(reaction.article_id);
+        if (!article) continue;
+        let up = Number(article.up_count) || 0;
+        let down = Number(article.down_count) || 0;
+        if (reaction.type === 'up') up = Math.max(0, up - 1); else down = Math.max(0, down - 1);
+        const quality = qualityFor(up, down, rule, article.featured_override);
+        db.prepare('UPDATE articles SET up_count=?, down_count=?, score=?, quality_state=?, updated_at=? WHERE id=?').run(
+          up, down, quality.score, article.status === 'published' ? quality.state : article.quality_state, now, article.id
+        );
+      }
+      db.prepare('DELETE FROM article_reactions WHERE user_id=?').run(user.id);
+      const commentReactionRows = db.prepare('SELECT comment_id, type FROM comment_reactions WHERE user_id=?').all(user.id);
+      for (const reaction of commentReactionRows) {
+        const column = reaction.type === 'like' ? 'like_count' : 'dislike_count';
+        db.prepare(`UPDATE comments SET ${column}=CASE WHEN ${column}>0 THEN ${column}-1 ELSE 0 END, updated_at=? WHERE id=?`).run(now, reaction.comment_id);
+      }
+      db.prepare('DELETE FROM comment_reactions WHERE user_id=?').run(user.id);
+      const postReactionRows = db.prepare('SELECT post_id, type FROM post_reactions WHERE user_id=?').all(user.id);
+      for (const reaction of postReactionRows) {
+        if (reaction.type === 'like') db.prepare('UPDATE posts SET like_count=CASE WHEN like_count>0 THEN like_count-1 ELSE 0 END WHERE id=?').run(reaction.post_id);
+      }
+      db.prepare('DELETE FROM post_reactions WHERE user_id=?').run(user.id);
+      const removedCounts = {
+        articleReactions: articleReactions.length,
+        commentReactions: commentReactionRows.length,
+        postReactions: postReactionRows.length,
+        conversations: conversationIds.length,
+        sessions: db.prepare('DELETE FROM user_sessions WHERE user_id=?').run(user.id).changes,
+        follows: db.prepare('DELETE FROM follows WHERE follower_id=? OR followee_id=?').run(user.id, user.id).changes,
+        blocks: db.prepare('DELETE FROM blocks WHERE user_id=? OR blocked_user_id=?').run(user.id, user.id).changes,
+        favorites: db.prepare('DELETE FROM favorites WHERE user_id=?').run(user.id).changes,
+        favoriteFolders: db.prepare('DELETE FROM favorite_folders WHERE user_id=?').run(user.id).changes,
+        readHistory: db.prepare('DELETE FROM read_history WHERE user_id=?').run(user.id).changes,
+        notifications: db.prepare('DELETE FROM notifications WHERE user_id=?').run(user.id).changes,
+        searchLogs: db.prepare('DELETE FROM search_logs WHERE user_id=?').run(user.id).changes
+      };
+      db.prepare("UPDATE reports SET reporter_user_id=NULL, reporter_label_snapshot='已注销用户' WHERE reporter_user_id=?").run(user.id);
+      db.prepare(`UPDATE identities SET name='已注销', bio='', avatar=NULL, frozen_at=NULL, deleted_at=?, deleted_alias='已注销', updated_at=?
+        WHERE owner_id=? AND deleted_at IS NULL`).run(now, now, user.id);
+      let generatedName, generatedHandle;
+      do { generatedName = '已注销用户' + randomId('', 4).replace(/[-_]/g, 'x'); } while (db.prepare('SELECT 1 FROM users WHERE nickname=? AND id<>?').get(generatedName, user.id));
+      do { generatedHandle = 'deleted_' + randomId('', 6).replace(/[-_]/g, 'x'); } while (db.prepare('SELECT 1 FROM users WHERE handle=? AND id<>?').get(generatedHandle, user.id));
+      anonName = generatedName;
+      db.prepare(`UPDATE users SET nickname=?, handle=?, email=NULL, phone=NULL, password_hash=?, avatar=NULL, bio='', role_label='读者',
+          status='deleted', email_verified_at=NULL, phone_verified_at=NULL, privacy_json='{}', settings_json='{}', titles_json='[]',
+          last_login_at=NULL, last_login_ip=NULL, deleted_at=?, updated_at=? WHERE id=?`).run(
+        generatedName, generatedHandle, hashPassword(randomId('deleted_', 24)), now, now, user.id
+      );
+      db.prepare(`INSERT INTO audit_logs(actor_type, actor_id, actor_name, actor_role, action, target_type, target_id, target_label, after_json, basis, created_at)
+        VALUES('user', ?, '已注销用户', '用户', '自助注销账号', 'user', ?, '已注销账号', ?, '用户通过密码确认注销', ?)`).run(
+        user.id, user.id, JSON.stringify(removedCounts), now
+      );
+      removed = removedCounts;
+    });
+    clearUserSession(ctx.req, ctx.res, token);
+    return sendJson(ctx.res, 200, { ok: true, anonymizedName: anonName, removed });
   });
 
   router.add('GET', '/api/me/blocks', async (ctx) => {

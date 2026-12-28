@@ -41,6 +41,78 @@
     });
   }
 
+  function openExportDataModal() {
+    if (!SN.apiMode) { SN.toast('数据导出需要连接后端'); return; }
+    SN.openModal(`<p class="eyebrow">DATA EXPORT</p><h2>下载账号数据</h2><p class="m-sub">导出文件包含账号资料、身份、文章、评论、频道帖子、收藏夹、关注、拉黑、浏览历史、通知、点赞 / 点踩、举报与申诉记录。请输入当前密码确认。</p>
+      <form class="auth-form" data-export-me-form>
+        <div class="field"><label>当前密码</label><input class="input" name="password" type="password" autocomplete="current-password" required></div>
+        <div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn btn--accent" type="submit">下载 JSON</button></div>
+      </form>`);
+    const form = SN.qs('[data-export-me-form]');
+    if (!form) return;
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const password = form.querySelector('[name="password"]').value || '';
+      if (!password) { SN.toast('请输入当前密码'); return; }
+      const btn = form.querySelector('button[type="submit"]');
+      btn.disabled = true;
+      try {
+        const res = await fetch('/api/me/export', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'SuperNature' }, body: JSON.stringify({ password }) });
+        if (!res.ok) {
+          let message = '导出失败';
+          try { const json = await res.json(); message = (json && json.error && json.error.message) || message; } catch (err) { /* ignore */ }
+          throw new Error(message);
+        }
+        const blob = await res.blob();
+        const disposition = res.headers.get('Content-Disposition') || '';
+        const match = disposition.match(/filename="?([^";]+)"?/);
+        const filename = match ? match[1] : 'super-nature-export.json';
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url; link.download = filename;
+        document.body.appendChild(link); link.click(); link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+        SN.closeModal();
+        SN.toast('账号数据已下载');
+      } catch (error) {
+        btn.disabled = false;
+        SN.toast(error.message || '导出失败');
+      }
+    });
+  }
+
+  function openDeleteAccountModal() {
+    if (!SN.apiMode) { SN.toast('账号注销需要连接后端'); return; }
+    SN.openModal(`<p class="eyebrow">DELETE ACCOUNT</p><h2>注销账号</h2><p class="m-sub">此操作不可撤销。注销后账号资料、收藏、关注、拉黑、浏览历史、通知、点赞 / 点踩和私信会话将被删除；你发表的文章与评论会保留，但作者一律显示为“已注销”。</p>
+      <form class="auth-form" data-delete-account-form>
+        <div class="field"><label>当前密码</label><input class="input" name="password" type="password" autocomplete="current-password" required></div>
+        <div class="field"><label>输入“注销账号”确认</label><input class="input" name="confirmation" autocomplete="off" placeholder="注销账号" required></div>
+        <div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn btn--accent" type="submit" style="color:#fff">确认注销账号</button></div>
+      </form>`);
+    const form = SN.qs('[data-delete-account-form]');
+    if (!form) return;
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const password = form.querySelector('[name="password"]').value || '';
+      const confirmation = (form.querySelector('[name="confirmation"]').value || '').trim();
+      if (!password) { SN.toast('请输入当前密码'); return; }
+      if (confirmation !== '注销账号') { SN.toast('请输入完整的“注销账号”以确认'); return; }
+      const btn = form.querySelector('button[type="submit"]');
+      btn.disabled = true;
+      try {
+        await SN.api.post('/api/me/delete', { password, confirmation });
+        SN.closeModal();
+        SN.session = { loggedIn: false, user: null };
+        try { localStorage.removeItem('sn_profile_theme'); localStorage.removeItem('sn_profile_pattern'); } catch (err) { /* ignore */ }
+        SN.toast('账号已注销');
+        setTimeout(() => { location.href = 'index.html'; }, 600);
+      } catch (error) {
+        btn.disabled = false;
+        SN.toast(error.message || '注销失败');
+      }
+    });
+  }
+
   async function loadBlockedUsers() {
     const mount = document.getElementById('settings-block-list');
     if (!mount) return;
@@ -155,7 +227,7 @@
 
           <section class="settings-section" id="data">
             <h2>数据与账号</h2><p class="sub">导出、申诉或注销。</p>
-            <div class="data-list"><div class="data-row"><dt>导出数据</dt><dd>导出你的文章、评论、身份与收藏记录（JSON / Markdown）。<a class="text-link" href="#">申请导出</a></dd></div><div class="data-row"><dt>申诉</dt><dd>对审核、评分或社区处置有异议。<button class="text-link" type="button" data-open-appeal style="border:0;background:none;padding:0;cursor:pointer">提交申诉</button></dd></div><div class="data-row"><dt>注销账号</dt><dd>注销后文章保留但作者显示为“已注销”；此操作不可撤销。<a class="text-link" href="#" style="color:var(--accent)">申请注销</a></dd></div></div>
+            <div class="data-list"><div class="data-row"><dt>导出数据</dt><dd>导出你的账号资料、身份、文章、评论、收藏与关注等数据（JSON）。<button class="text-link" type="button" data-export-me style="border:0;background:none;padding:0;cursor:pointer">下载数据</button></dd></div><div class="data-row"><dt>申诉</dt><dd>对审核、评分或社区处置有异议。<button class="text-link" type="button" data-open-appeal style="border:0;background:none;padding:0;cursor:pointer">提交申诉</button></dd></div><div class="data-row"><dt>注销账号</dt><dd>注销后账号资料会被清除，文章与评论保留但作者显示为“已注销”；收藏、关注、拉黑、浏览历史、通知、点赞 / 点踩和私信会被删除，此操作不可撤销。<button class="text-link" type="button" data-delete-me style="border:0;background:none;padding:0;cursor:pointer;color:var(--accent)">注销账号</button></dd></div></div>
           </section>
 
           <div class="row" style="justify-content:flex-end;gap:8px;padding-top:6px"><button class="btn btn--ghost" data-reset>取消</button><button class="btn btn--accent" data-save>保存设置</button></div>
@@ -187,6 +259,8 @@
       finally { b.disabled = false; }
     }));
     SN.qsa('[data-open-appeal]').forEach((b) => b.addEventListener('click', openAppealModal));
+    SN.qsa('[data-export-me]').forEach((b) => b.addEventListener('click', openExportDataModal));
+    SN.qsa('[data-delete-me]').forEach((b) => b.addEventListener('click', openDeleteAccountModal));
     SN.qsa('[data-save]').forEach((b) => b.addEventListener('click', async () => {
       if (!SN.apiMode) { SN.toast('设置已保存（演示）'); return; }
       const nickname = (document.getElementById('set-nickname')?.value || '').trim();

@@ -24,6 +24,14 @@ const ADMIN_PERMISSION_CATALOG = [
   { key: 'scoring.read', label: '查看评分规则', group: '只读' }
 ];
 
+function normalizeRolePermissions(input) {
+  if (!Array.isArray(input)) throw new AppError(422, 'validation_error', '权限列表格式不正确');
+  const allowed = new Set(ADMIN_PERMISSION_CATALOG.map((p) => p.key));
+  const keys = Array.from(new Set(input.filter((p) => typeof p === 'string')));
+  if (keys.some((key) => !allowed.has(key))) throw new AppError(422, 'invalid_permission', '包含未知权限');
+  return ADMIN_PERMISSION_CATALOG.map((p) => p.key).filter((key) => keys.includes(key));
+}
+
 function requireSuper(admin) {
   if (admin.role_id !== 'role_super') throw new AppError(403, 'forbidden', '仅超级管理员可以执行此操作');
 }
@@ -282,7 +290,7 @@ function adminBootstrap(admin) {
     };
   });
   const roles = db.prepare(`SELECT r.*, (SELECT COUNT(*) FROM admins a WHERE a.role_id=r.id) AS members FROM admin_roles r ORDER BY r.level`).all().map((r, i) => ({
-    id: r.id, name: r.name, level: r.level, desc: r.description, members: r.members,
+    id: r.id, name: r.name, level: r.level, desc: r.description, members: r.members, custom: r.id.startsWith('role_custom_'),
     permissions: parseJson(r.permissions_json, []), color: ['accent','pine','indigo','gold','violet','ink'][i % 6]
   }));
   const admins = db.prepare(`SELECT a.*, r.name AS role_name, r.level AS role_level FROM admins a JOIN admin_roles r ON r.id=a.role_id ORDER BY r.level, a.display_name`).all().map((a) => ({
@@ -706,15 +714,46 @@ function register(router) {
       throw new AppError(422, 'role_locked', '超级管理员与系统模块的角色权限不可修改');
     }
     const body = await readJsonBody(ctx.req);
-    if (!Array.isArray(body.permissions)) throw new AppError(422, 'validation_error', '权限列表格式不正确');
-    const allowed = new Map(ADMIN_PERMISSION_CATALOG.map((p) => [p.key, p]));
-    const keys = Array.from(new Set(body.permissions.filter((p) => typeof p === 'string')));
-    if (keys.some((key) => !allowed.has(key))) throw new AppError(422, 'invalid_permission', '包含未知权限');
-    const nextPermissions = ADMIN_PERMISSION_CATALOG.map((p) => p.key).filter((key) => keys.includes(key));
+    const nextPermissions = normalizeRolePermissions(body.permissions);
     db.prepare('UPDATE admin_roles SET permissions_json=? WHERE id=?').run(JSON.stringify(nextPermissions), role.id);
     addAudit(admin, '更新角色权限', 'admin_role', role.id, role.name,
       { permissions: parseJson(role.permissions_json, []) }, { permissions: nextPermissions }, null, ctx.req);
     return sendJson(ctx.res, 200, { ok: true, roleId: role.id, permissions: nextPermissions });
+  });
+
+  router.add('POST', '/api/admin/roles', async (ctx) => {
+    const admin = requireAdmin(ctx.req);
+    requireSuper(admin);
+    const body = await readJsonBody(ctx.req);
+    const name = requireString(body.name, '角色名称', 2, 30);
+    const description = optionalString(body.description, '角色说明', 300) || '';
+    const permissions = normalizeRolePermissions(body.permissions == null ? [] : body.permissions);
+    if (db.prepare('SELECT id FROM admin_roles WHERE lower(name)=lower(?)').get(name)) {
+      throw new AppError(409, 'role_name_taken', '角色名称已被使用');
+    }
+    const maxLevel = db.prepare("SELECT COALESCE(MAX(level), 0) AS n FROM admin_roles WHERE id<>'role_system'").get().n;
+    if (maxLevel >= 98) throw new AppError(422, 'role_level_limit', '自定义角色数量已达到上限');
+    let id;
+    do { id = randomId('role_custom_', 8); } while (db.prepare('SELECT 1 FROM admin_roles WHERE id=?').get(id));
+    const now = nowIso();
+    db.prepare('INSERT INTO admin_roles(id, name, level, description, permissions_json, created_at) VALUES(?,?,?,?,?,?)')
+      .run(id, name, maxLevel + 1, description, JSON.stringify(permissions), now);
+    addAudit(admin, '创建自定义角色', 'admin_role', id, name, null, { name, description, permissions }, null, ctx.req);
+    return sendJson(ctx.res, 201, { ok: true, roleId: id, role: { id, name, level: maxLevel + 1, description, permissions, custom: true } });
+  });
+
+  router.add('DELETE', '/api/admin/roles/:id', async (ctx) => {
+    const admin = requireAdmin(ctx.req);
+    requireSuper(admin);
+    const role = db.prepare('SELECT * FROM admin_roles WHERE id=?').get(ctx.params.id);
+    if (!role) throw new AppError(404, 'role_not_found', '角色不存在');
+    if (!role.id.startsWith('role_custom_')) throw new AppError(422, 'builtin_role', '预置角色不能删除');
+    const members = db.prepare('SELECT COUNT(*) AS n FROM admins WHERE role_id=?').get(role.id).n;
+    if (members) throw new AppError(422, 'role_has_members', '请先将该角色下的管理员调整到其他角色');
+    db.prepare('DELETE FROM admin_roles WHERE id=?').run(role.id);
+    addAudit(admin, '删除自定义角色', 'admin_role', role.id, role.name,
+      { name: role.name, permissions: parseJson(role.permissions_json, []) }, null, null, ctx.req);
+    return sendJson(ctx.res, 200, { ok: true, roleId: role.id });
   });
 
   router.add('POST', '/api/admin/announcements', async (ctx) => {

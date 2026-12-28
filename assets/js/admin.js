@@ -336,7 +336,9 @@
     ];
     const roleCards = roleList.map((r) => {
       const permLabel = (r.permissions || []).includes('*') ? '全部权限' : (SN.adminServerMode ? `${(r.permissions || []).length} 项权限` : '权限见下方矩阵');
-      return `<div class="a-card role-card"><div class="row-between"><h3>${SN.esc(r.name)}</h3><span class="badge badge--${r.color === 'accent' ? 'gold' : r.color === 'pine' ? 'pine' : 'ink'}">${r.members} 人</span></div><p class="role-desc">${SN.esc(r.desc)}</p><div class="role-meta"><span>${r.members} 位成员</span><span>${permLabel}</span></div></div>`;
+      const customBadge = r.custom ? '<span class="badge badge--ink">自定义</span>' : '';
+      const deleteButton = r.custom && canEdit ? `<button class="btn btn--quiet btn--sm" type="button" data-delete-role="${SN.esc(r.id)}" ${r.members ? 'disabled title="请先将该角色下的管理员调整到其他角色"' : ''}>删除角色</button>` : '';
+      return `<div class="a-card role-card"><div class="row-between"><div class="row" style="gap:6px"><h3>${SN.esc(r.name)}</h3>${customBadge}</div><div class="row" style="gap:6px">${deleteButton}<span class="badge badge--${r.color === 'accent' ? 'gold' : r.color === 'pine' ? 'pine' : 'ink'}">${r.members} 人</span></div></div><p class="role-desc">${SN.esc(r.desc)}</p><div class="role-meta"><span>${r.members} 位成员</span><span>${permLabel}</span></div></div>`;
     }).join('');
     const matrix = (SN.adminServerMode && catalog.length)
       ? `<div class="table-wrap"><table class="table"><thead><tr><th>权限</th>${roleList.map((r) => `<th style="text-align:center">${SN.esc(r.name)}${r.id === 'role_super' ? '<div class="tiny muted">固定全部</div>' : ''}</th>`).join('')}</tr></thead><tbody>${catalog.map((p) => `<tr><td><span class="strong">${SN.esc(p.label)}</span><div class="tiny muted" style="margin-top:2px">${SN.esc(p.group)} · ${SN.esc(p.key)}</div></td>${roleList.map((r) => {
@@ -345,7 +347,7 @@
         return `<td style="text-align:center"><input type="checkbox" data-role-perm-role="${SN.esc(r.id)}" data-role-perm-key="${SN.esc(p.key)}" ${checked ? 'checked' : ''} ${canEdit ? '' : 'disabled'} aria-label="${SN.esc(r.name)} · ${SN.esc(p.label)}"></td>`;
       }).join('')}</tr>`).join('')}</tbody></table></div>${canEdit ? '<p class="small muted" style="margin-top:10px">修改勾选后点击右上角的“保存权限”。保存会立即影响使用该角色的管理员。规则配置、管理员管理与超级管理员权限不在此矩阵中。</p>' : ''}`
       : `<div class="table-wrap"><table class="table"><thead><tr><th>权限</th>${admin.roles.slice(0, 5).map((r) => `<th style="text-align:center">${SN.esc(r.name)}</th>`).join('')}</tr></thead><tbody>${fallbackPerms.map((p) => `<tr><td class="strong">${p[0]}</td>${p.slice(1, 6).map((v) => `<td style="text-align:center">${v ? '<span class="status status--ok">启用</span>' : '<span class="tiny dim">—</span>'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
-    return `${pageHead(isSuper ? `<button class="btn btn--sm" type="button" data-adjust-admin>${SN.icon('edit')}人员调整</button>${canEdit ? `<button class="btn" type="button" data-save-role-permissions>保存权限</button>` : ''}` : '<span class="small muted">仅超级管理员可调整管理员</span>')}
+    return `${pageHead(isSuper ? `<button class="btn btn--sm" type="button" data-adjust-admin>${SN.icon('edit')}人员调整</button>${canEdit ? `<button class="btn btn--ghost" type="button" data-new-role>${SN.icon('plus')}新建角色</button><button class="btn" type="button" data-save-role-permissions>保存权限</button>` : ''}` : '<span class="small muted">仅超级管理员可调整管理员</span>')}
       <section class="a-card" style="margin-bottom:12px">
         <div class="a-card__head"><div><h2>管理员列表</h2><p>包含“系统”审核模块 · 可按名称与 ID 检索 · 点击详情查看审计日志与登录记录</p></div><div class="actions"><label class="a-search">${SN.icon('search')}<input id="admin-search" value="${SN.esc(adminSearch)}" placeholder="搜索管理员名称或 ID…"></label></div></div>
         <div class="a-table table-wrap"><table class="table"><thead><tr><th>管理员</th><th>ID</th><th>等级 / 角色</th><th>状态</th><th>最近登录</th><th class="actions">操作</th></tr></thead><tbody>${list.length ? list.map((a) => `<tr data-admin-row><td><div class="row" style="gap:8px">${a.special ? '<span class="avatar c1">系</span>' : SN.avatar(a.name, 'c1', 'sm')}<span class="strong">${SN.esc(a.name)}</span>${a.special ? '<span class="badge badge--ink">系统模块</span>' : ''}</div></td><td class="mono" style="font-size:9px">${SN.esc(a.id)}</td><td>${a.special ? '自动审核 / 评分判定' : `Lv.${a.level} · ${SN.esc(a.role)}`}</td><td>${a.status === '正常' || a.status === '运行中' ? `<span class="status status--ok">${SN.esc(a.status)}</span>` : `<span class="status status--warn">${SN.esc(a.status)}</span>`}</td><td class="mono" style="font-size:9px;color:var(--ink-4)">${SN.esc(a.lastLogin || '—')}</td><td class="actions"><a class="btn btn--quiet btn--sm" href="detail.html?id=${encodeURIComponent(a.id)}">详情</a>${!a.special && isSuper ? `<button class="btn btn--quiet btn--sm" type="button" data-adjust-id="${SN.esc(a.id)}">调整</button>${a.id !== (SN.adminUser && SN.adminUser.id) ? `<button class="btn btn--quiet btn--sm" type="button" data-admin-status-toggle="${SN.esc(a.id)}" data-admin-status="${a.status === '正常' ? 'disabled' : 'active'}">${a.status === '正常' ? '停用' : '启用'}</button>` : ''}` : ''}</td></tr>`).join('') : `<tr><td colspan="6"><span class="tiny muted">没有匹配的管理员。</span></td></tr>`}</tbody></table></div>
@@ -496,6 +498,8 @@
     });
     SN.qsa('[data-adjust-admin]').forEach((b) => b.addEventListener('click', () => openPersonnelAdjust(null)));
     SN.qsa('[data-adjust-id]').forEach((b) => b.addEventListener('click', () => openPersonnelAdjust(b.dataset.adjustId)));
+    SN.qsa('[data-new-role]').forEach((b) => b.addEventListener('click', openNewRoleModal));
+    SN.qsa('[data-delete-role]').forEach((b) => b.addEventListener('click', () => openDeleteRoleModal(b.dataset.deleteRole)));
     const saveRolePerms = SN.qs('[data-save-role-permissions]');
     if (saveRolePerms) saveRolePerms.addEventListener('click', async () => {
       if (!SN.adminServerMode) { SN.toast('角色权限保存需要连接后台服务'); return; }
@@ -766,6 +770,66 @@
         SN.toast('处罚已撤销');
         setTimeout(() => location.reload(), 350);
       } catch (error) { btn.disabled = false; SN.toast(error.message || '撤销失败'); }
+    });
+  }
+
+  function openNewRoleModal() {
+    if (!SN.adminServerMode) { SN.toast('新建自定义角色需要连接后台服务'); return; }
+    const catalog = admin.permissionCatalog || [];
+    SN.openModal(`<p class="eyebrow">NEW ROLE</p><h2 style="margin-top:8px">新建自定义角色</h2><p class="m-sub">勾选该角色可以访问的后台模块与操作权限。保存后可在管理员调整中分配。</p>
+      <form class="auth-form" data-role-create>
+        <div class="field"><label>角色名称</label><input class="input" name="name" maxlength="30" placeholder="例如：专题编辑" required></div>
+        <div class="field"><label>角色说明</label><textarea class="textarea" name="description" maxlength="300" placeholder="说明这个角色负责什么" style="min-height:60px"></textarea></div>
+        <div class="field"><label>权限</label><div style="display:grid;grid-template-columns:1fr 1fr;gap:3px 14px;max-height:250px;overflow:auto;padding:8px 0">${catalog.map((p) => `<label style="display:flex;align-items:center;gap:7px;font-size:11px;padding:4px 0"><input type="checkbox" name="role-perms" value="${SN.esc(p.key)}" style="accent-color:var(--accent)"><span>${SN.esc(p.label)} <span class="tiny muted">· ${SN.esc(p.group)}</span></span></label>`).join('')}</div></div>
+        <p class="tiny" style="color:var(--danger);min-height:16px" data-role-create-error></p>
+        <div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn btn--accent" type="submit">创建角色</button></div>
+      </form>`);
+    const form = SN.qs('[data-role-create]');
+    if (!form) return;
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const name = (form.querySelector('[name="name"]').value || '').trim();
+      const description = (form.querySelector('[name="description"]').value || '').trim();
+      const permissions = Array.from(form.querySelectorAll('input[name="role-perms"]:checked')).map((x) => x.value);
+      const err = form.querySelector('[data-role-create-error]');
+      if (!name) { err.textContent = '请填写角色名称'; return; }
+      const submit = form.querySelector('button[type="submit"]');
+      submit.disabled = true;
+      try {
+        await SN.adminApi.post('/api/admin/roles', { name, description, permissions });
+        SN.closeModal();
+        await refreshAdminData();
+        SN.toast('自定义角色已创建');
+        renderPage();
+      } catch (error) {
+        submit.disabled = false;
+        err.textContent = error.message || '创建角色失败';
+      }
+    });
+  }
+
+  function openDeleteRoleModal(id) {
+    if (!SN.adminServerMode) { SN.toast('删除自定义角色需要连接后台服务'); return; }
+    const role = (admin.roles || []).find((r) => r.id === id);
+    if (!role) { SN.toast('角色不存在'); return; }
+    if (!role.custom) { SN.toast('预置角色不能删除'); return; }
+    if (role.members) { SN.toast('请先将该角色下的管理员调整到其他角色'); return; }
+    SN.openModal(`<h2>删除自定义角色？</h2><p class="m-sub">「${SN.esc(role.name)}」删除后不可恢复；当前没有管理员使用这个角色。</p>
+      <div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn btn--accent" type="button" data-confirm-role-delete>确认删除</button></div>`);
+    const btn = SN.qs('[data-confirm-role-delete]');
+    if (!btn) return;
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      try {
+        await SN.adminApi.del('/api/admin/roles/' + encodeURIComponent(role.id));
+        SN.closeModal();
+        await refreshAdminData();
+        SN.toast('自定义角色已删除');
+        renderPage();
+      } catch (error) {
+        btn.disabled = false;
+        SN.toast(error.message || '删除角色失败');
+      }
     });
   }
 

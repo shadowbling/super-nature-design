@@ -102,7 +102,7 @@
               <p class="small muted" style="line-height:1.85;margin-bottom:18px">我们寻找那些被后来者读错、传错、却因此长出新枝的设定。截止 2027.01.20。</p>
               <div class="progress" style="margin-bottom:10px"><span style="width:62%"></span></div>
               <div class="row-between small muted" style="margin-bottom:18px"><span>已收到 186 篇应征</span><span>还剩 ${d.currentCall.daysLeft} 天</span></div>
-              <a class="btn btn--block" href="publish.html">应征本期季刊</a>
+              <button class="btn btn--block" type="button" data-open-call>应征本期季刊</button>
               <div class="divider-text" style="margin:18px 0">或者</div>
               <a class="text-link" href="journals.html">先看看征稿要求 ${SN.icon('arrow')}</a>
             </div>

@@ -219,9 +219,48 @@
       </section>`;
   }
 
+  function renderBlockCommunityTab() {
+    const rows = admin.blockRelations || [];
+    const summary = admin.blockSummary || { total: rows.length, watch: 0, watchBlockers: 0, watchTargets: 0, windowDays: 7 };
+    const effect = admin.blockJournalEffect === 'notice' ? 'notice' : 'fold';
+    const canWrite = hasAdminPermission('community.write');
+    const flagBadges = (flags) => (flags || []).length ? flags.map((f) => `<span class="badge badge--gold">${SN.esc(f)}</span>`).join(' ') : '<span class="tiny muted">—</span>';
+    const rowsHtml = rows.map((r) => {
+      const search = `${r.blockerName || ''} ${r.blockerHandle || ''} ${r.blockedName || ''} ${r.blockedHandle || ''}`.toLowerCase();
+      return `<tr data-block-row data-search="${SN.esc(search)}" data-watch="${r.watch ? '1' : '0'}">
+        <td><span class="strong">${SN.esc(r.blockerName || '')}</span><span class="sub">@${SN.esc(r.blockerHandle || '')}</span></td>
+        <td><span class="strong">${SN.esc(r.blockedName || '')}</span><span class="sub">@${SN.esc(r.blockedHandle || '')}</span></td>
+        <td class="mono" style="font-size:9px;color:var(--ink-4);white-space:nowrap">${SN.esc(r.time || '')}</td>
+        <td>${r.watch ? '<span class="status status--warn">待观察</span> ' : ''}${flagBadges(r.flags)}</td>
+      </tr>`;
+    }).join('');
+    return `
+      <div style="padding:14px 18px;border-bottom:1px solid var(--rule)">
+        <div class="row-between" style="gap:16px;flex-wrap:wrap">
+          <div><h3 style="font-size:13px;margin-bottom:4px">拉黑对季刊的影响</h3><p class="small muted" style="margin:0;line-height:1.7">控制读者在季刊详情中看到已拉黑作者文章时，是折叠条目还是保留内容并给出提示。</p></div>
+          <div class="row" style="gap:18px;flex-wrap:wrap">
+            <label class="check"><input type="radio" name="block-journal-effect" value="fold" ${effect === 'fold' ? 'checked' : ''}>折叠文章</label>
+            <label class="check"><input type="radio" name="block-journal-effect" value="notice" ${effect === 'notice' ? 'checked' : ''}>仅提示不折叠</label>
+            ${canWrite ? '<button class="btn btn--sm" type="button" data-save-block-effect>保存设置</button>' : '<span class="small muted">当前角色只读</span>'}
+          </div>
+        </div>
+      </div>
+      <div class="row" style="gap:32px;padding:14px 18px;border-bottom:1px solid var(--rule);flex-wrap:wrap">
+        <div><div class="tiny muted">拉黑关系</div><div style="font-family:var(--serif);font-size:26px;line-height:1.25">${summary.total || 0}</div></div>
+        <div><div class="tiny muted">待观察关系</div><div style="font-family:var(--serif);font-size:26px;line-height:1.25">${summary.watch || 0}</div></div>
+        <div><div class="tiny muted">涉及拉黑者</div><div style="font-family:var(--serif);font-size:26px;line-height:1.25">${summary.watchBlockers || 0}</div></div>
+        <div><div class="tiny muted">被集中拉黑</div><div style="font-family:var(--serif);font-size:26px;line-height:1.25">${summary.watchTargets || 0}</div></div>
+        <div class="grow"></div>
+        <div class="tiny muted" style="align-self:flex-end">异常识别范围：近 ${summary.windowDays || 7} 天；同一用户 24 小时内批量拉黑、同一文章下多名评论者被拉黑或同一用户被多人集中拉黑时标记为“待观察”。</div>
+      </div>
+      <div class="a-toolbar"><label class="a-search">${SN.icon('search')}<input id="block-search" placeholder="搜索拉黑者、被拉黑者或账号…"></label><select class="a-select" id="block-filter"><option value="all">全部关系</option><option value="watch">仅待观察</option></select><span class="grow"></span><span class="tiny muted">共 ${rows.length} 条</span></div>
+      ${rows.length ? `<div class="a-table table-wrap"><table class="table"><thead><tr><th>拉黑者</th><th>被拉黑者</th><th>时间</th><th>异常标记</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>` : '<div style="padding:22px 18px" class="small muted">目前没有拉黑关系。用户在前台拉黑其他用户后会出现在这里。</div>'}`;
+  }
+
   function renderCommunity() {
     const reports = admin.reports;
     const appeals = admin.appeals;
+    const blockRows = admin.blockRelations || [];
     const tab = communityTab;
     return `${pageHead(`<button class="btn btn--ghost btn--sm" data-export>${SN.icon('download')}导出工单</button>`)}
       <div class="kpi-grid" style="grid-template-columns:repeat(4,1fr);margin-bottom:12px">
@@ -231,11 +270,11 @@
         ${kpi('平均处理时长', '6.2h', '<b>-1.4h</b> 较上周', 'clock')}
       </div>
       <section class="a-card">
-        <div class="a-tabs"><button class="a-tab ${tab === 'reports' ? 'is-active' : ''}" data-community-tab="reports">举报工单 <span class="n">${reports.length}</span></button><button class="a-tab ${tab === 'appeals' ? 'is-active' : ''}" data-community-tab="appeals">申诉复核 <span class="n">${appeals.length}</span></button><button class="a-tab">已处理 <span class="n">128</span></button></div>
-        ${tab === 'reports' ? `<div class="a-toolbar"><label class="a-search">${SN.icon('search')}<input placeholder="搜索工单号、目标或举报人…"></label><select class="a-select"><option>全部类型</option><option>违规内容</option><option>分区不符</option><option>转载未声明</option><option>评分异常</option></select><select class="a-select"><option>全部优先级</option><option>高</option><option>中</option><option>低</option></select><span class="grow"></span><span class="tiny muted">按优先级与时间</span></div>
+        <div class="a-tabs"><button class="a-tab ${tab === 'reports' ? 'is-active' : ''}" data-community-tab="reports">举报工单 <span class="n">${reports.length}</span></button><button class="a-tab ${tab === 'appeals' ? 'is-active' : ''}" data-community-tab="appeals">申诉复核 <span class="n">${appeals.length}</span></button><button class="a-tab ${tab === 'blocks' ? 'is-active' : ''}" data-community-tab="blocks">拉黑关系 <span class="n">${blockRows.length}</span></button></div>
+        ${tab === 'blocks' ? renderBlockCommunityTab() : tab === 'reports' ? `<div class="a-toolbar"><label class="a-search">${SN.icon('search')}<input placeholder="搜索工单号、目标或举报人…"></label><select class="a-select"><option>全部类型</option><option>违规内容</option><option>分区不符</option><option>转载未声明</option><option>评分异常</option></select><select class="a-select"><option>全部优先级</option><option>高</option><option>中</option><option>低</option></select><span class="grow"></span><span class="tiny muted">按优先级与时间</span></div>
         <div class="a-table table-wrap"><table class="table"><thead><tr><th>工单号</th><th>目标</th><th>类型</th><th>举报人</th><th>理由</th><th>优先级</th><th>状态</th><th>时间</th><th class="actions">操作</th></tr></thead><tbody>${reports.map((r) => `<tr><td class="mono" style="font-size:9px">${r.id}</td><td><span class="strong">${SN.esc(r.target)}</span></td><td>${SN.esc(r.type)}</td><td>${SN.esc(r.reporter)}</td><td style="max-width:280px"><span class="sub" style="margin:0;color:var(--ink-3);font-size:9.5px;white-space:normal;line-height:1.5">${SN.esc(r.reason)}</span></td><td>${r.priority === '高' ? '<span class="badge">高</span>' : r.priority === '中' ? '<span class="badge badge--gold">中</span>' : '<span class="badge badge--ink">低</span>'}</td><td>${r.status === '待处理' ? '<span class="status status--warn">待处理</span>' : r.status === '处理中' ? '<span class="status">处理中</span>' : '<span class="status status--ok">已处理</span>'}${r.action ? `<span class="tiny muted" style="display:block">${SN.esc(r.action)}</span>` : ''}</td><td class="mono" style="font-size:9px;color:var(--ink-4)">${r.time}</td><td class="actions">${['已处理','已驳回','已关闭'].includes(r.status) ? '<span class="tiny muted">已归档</span>' : `<button class="btn btn--quiet btn--sm" data-report="${r.id}">处理</button>`}</td></tr>`).join('')}</tbody></table></div>` : `<div class="a-toolbar"><label class="a-search">${SN.icon('search')}<input placeholder="搜索申诉号、用户或目标…"></label><span class="grow"></span><span class="tiny muted">按提交时间</span></div>
         <div class="a-table table-wrap"><table class="table"><thead><tr><th>申诉号</th><th>用户</th><th>目标</th><th>理由</th><th>状态</th><th>时间</th><th class="actions">操作</th></tr></thead><tbody>${appeals.map((a) => `<tr><td class="mono" style="font-size:9px">${a.id}</td><td>${SN.esc(a.user)}</td><td><span class="strong">${SN.esc(a.target)}</span></td><td style="max-width:320px"><span class="sub" style="margin:0;color:var(--ink-3);font-size:9.5px;white-space:normal;line-height:1.55">${SN.esc(a.reason)}</span></td><td>${a.status === '待复核' ? '<span class="status status--warn">待复核</span>' : a.status === '已通过' ? '<span class="status status--ok">已通过</span>' : a.status === '已驳回' ? '<span class="status status--danger">已驳回</span>' : '<span class="status">处理中</span>'}${a.action ? `<span class="tiny muted" style="display:block">${SN.esc(a.action)}</span>` : ''}</td><td class="mono" style="font-size:9px;color:var(--ink-4)">${a.time}</td><td class="actions">${['已通过','已维持'].includes(a.status) ? '<span class="tiny muted">已归档</span>' : `<button class="btn btn--quiet btn--sm" data-appeal="${a.id}">处理</button>`}</td></tr>`).join('')}</tbody></table></div>`}
-        <div class="a-pagination"><span>共 ${tab === 'reports' ? reports.length : appeals.length} 条</span><div class="pages"><button class="page-btn" disabled>‹</button><button class="page-btn is-current">1</button><button class="page-btn">›</button></div></div>
+        <div class="a-pagination"><span>共 ${tab === 'blocks' ? blockRows.length : tab === 'reports' ? reports.length : appeals.length} 条</span><div class="pages"><button class="page-btn" disabled>‹</button><button class="page-btn is-current">1</button><button class="page-btn">›</button></div></div>
       </section>`;
   }
 
@@ -477,6 +516,36 @@
       communityTab = b.dataset.communityTab;
       document.getElementById('admin-content').innerHTML = renderCommunity();
       bindPage();
+    }));
+    const blockSearchInput = document.getElementById('block-search');
+    const blockFilterInput = document.getElementById('block-filter');
+    const filterBlockRows = () => {
+      const q = (blockSearchInput ? blockSearchInput.value : '').trim().toLowerCase();
+      const mode = blockFilterInput ? blockFilterInput.value : 'all';
+      SN.qsa('[data-block-row]').forEach((row) => {
+        const matchText = !q || String(row.dataset.search || '').includes(q);
+        const matchMode = mode === 'all' || row.dataset.watch === '1';
+        row.hidden = !(matchText && matchMode);
+      });
+    };
+    if (blockSearchInput) blockSearchInput.addEventListener('input', filterBlockRows);
+    if (blockFilterInput) blockFilterInput.addEventListener('change', filterBlockRows);
+    filterBlockRows();
+    SN.qsa('[data-save-block-effect]').forEach((b) => b.addEventListener('click', async () => {
+      if (!SN.adminServerMode) { SN.toast('拉黑规则设置需要连接后端'); return; }
+      const selected = SN.qs('input[name="block-journal-effect"]:checked');
+      const effect = selected ? selected.value : 'fold';
+      b.disabled = true;
+      try {
+        await SN.adminApi.patch('/api/admin/settings/block-journal-effect', { effect });
+        await refreshAdminData();
+        SN.toast(effect === 'fold' ? '季刊将折叠被拉黑作者的文章' : '季刊将仅提示、不折叠被拉黑作者的文章');
+        document.getElementById('admin-content').innerHTML = renderCommunity();
+        bindPage();
+      } catch (error) {
+        b.disabled = false;
+        SN.toast(error.message || '保存失败');
+      }
     }));
     SN.qsa('[data-report]').forEach((b) => b.addEventListener('click', () => {
       const r = admin.reports.find((x) => x.id === b.dataset.report);

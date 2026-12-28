@@ -45,6 +45,7 @@ node server/index.js
 - `GET /api/articles/:idOrNo`（阅读量、个人浏览记录、评论）
 - `POST /api/articles` 投稿（自动生成 `SN-分区-日期-NNNN` 编号；文件上传后抽取 DOCX 文本）；`PATCH /api/articles/:id` 重新送审；`DELETE /api/articles/:id` 作者撤回
 - 联合投稿：`POST /api/articles/:id/coauthors`（文章作者邀请身份；自己的其他身份自动接受，其他用户收到站内邀请）；`GET /api/me/coauthor-invitations`（待处理邀请与已接受的联合投稿）；`POST /api/me/coauthor-invitations/:articleId/:identityId/accept|decline`；邀请 7 天过期后自动清理并通知邀请人
+- 拉黑关系：管理员 bootstrap 返回 `blockRelations`、异常标记与 `blockJournalEffect`；`PATCH /api/admin/settings/block-journal-effect` 可切换 `fold`（折叠）与 `notice`（仅提示）；前台拉黑后会在评论、关注、私信、论战和联合投稿接口上执行双向拦截
 - `POST /api/articles/:id/react` 点赞/点踩（一人一票，切换计票，按公式重算评分与阈值通知）
 - `POST /api/articles/:id/favorite` 收藏切换
 - 评论：`GET/POST /api/articles/:id/comments`、`POST /api/posts/:id/comments`、`POST /api/comments/:id/react`、`POST /api/comments/:id/report`
@@ -76,7 +77,7 @@ node server/index.js
 
 关键约束：一人对一篇文章只有一条 reaction；收藏/关注/拉黑复合主键；文章编号唯一；`journal_articles.article_id` 唯一；身份使用 `author_identity_id` 外键而不是复制作者名字；删除采用 `deleted_at` 软删除。
 
-> 当前稿件显示、评分和文章编号以数据库为准。原型阶段导入的浏览/赞踩数字作为历史基数保留。用户处置（警告 / 限流 / 封禁 / 身份冻结）、举报与申诉复核、公告消息投递、评分规则版本、管理员角色调整与权限矩阵、浏览历史、用户申诉、季刊期目编辑与应征稿件审核均已接入；季刊文章顺序调整（上移/下移）、手动加入/移除、真实关注名单与隐私 / 拉黑访问保护、公开收藏夹已实现；自定义角色创建 / 删除、管理员自助改密与超级管理员重置也已接入；收藏夹分组、拉黑后首页/搜索过滤与季刊文章折叠、联合投稿邀请流程已接入；邮箱/手机验证等仍在继续接入。
+> 当前稿件显示、评分和文章编号以数据库为准。原型阶段导入的浏览/赞踩数字作为历史基数保留。用户处置（警告 / 限流 / 封禁 / 身份冻结）、举报与申诉复核、公告消息投递、评分规则版本、管理员角色调整与权限矩阵、浏览历史、用户申诉、季刊期目编辑与应征稿件审核均已接入；季刊文章顺序调整（上移/下移）、手动加入/移除、真实关注名单与隐私 / 拉黑访问保护、公开收藏夹已实现；自定义角色创建 / 删除、管理员自助改密与超级管理员重置也已接入；收藏夹分组、拉黑后首页/搜索过滤、季刊折叠或提示配置、拉黑互动拦截与后台关系管理、联合投稿邀请流程已接入；邮箱/手机验证等仍在继续接入。
 
 ## 管理员账号
 

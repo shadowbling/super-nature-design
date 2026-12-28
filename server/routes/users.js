@@ -239,6 +239,8 @@ function register(router) {
     if (!target) throw new AppError(404, 'user_not_found', '用户不存在');
     const row = db.prepare('SELECT 1 FROM blocks WHERE user_id=? AND blocked_user_id=?').get(targetId, user.id);
     if (row) throw new AppError(403, 'blocked', '对方当前无法被关注');
+    const ownBlock = db.prepare('SELECT 1 FROM blocks WHERE user_id=? AND blocked_user_id=?').get(user.id, targetId);
+    if (ownBlock) throw new AppError(403, 'blocked', '你已拉黑该用户，无法关注');
     db.prepare('INSERT OR IGNORE INTO follows(follower_id, followee_id, created_at) VALUES(?,?,?)').run(user.id, targetId, nowIso());
     return sendJson(ctx.res, 200, { following: true });
   });

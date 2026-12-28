@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 
 const { db, nowIso, randomId, transaction } = require('../db');
 const {
@@ -6,6 +6,7 @@ const {
 } = require('../http');
 const { requireUser, requireWriter, currentUser } = require('../auth');
 const { buildSnapshot } = require('../domain');
+const { blockBetween, articleAuthorUserIds } = require('../blocking');
 
 function ownIdentityForComment(userId, identityId) {
   if (identityId) {
@@ -47,13 +48,20 @@ function register(router) {
     if (!article) throw new AppError(404, 'article_not_found', '文章不存在');
     const identity = ownIdentityForComment(user.id, body.identityId);
     let parentId = body.parentId || null;
+    let parentComment = null;
     if (parentId) {
-      const parent = db.prepare('SELECT * FROM comments WHERE id=? AND scope_type=? AND scope_id=?').get(parentId, 'article', article.id);
-      if (!parent) throw new AppError(422, 'invalid_parent', '回复的评论不存在');
+      parentComment = db.prepare('SELECT * FROM comments WHERE id=? AND scope_type=? AND scope_id=?').get(parentId, 'article', article.id);
+      if (!parentComment) throw new AppError(422, 'invalid_parent', '回复的评论不存在');
     }
     const actorOwner = db.prepare('SELECT owner_id FROM identities WHERE id=?').get(article.author_identity_id);
     if (article.status !== 'published' && actorOwner?.owner_id !== user.id) {
       throw new AppError(422, 'not_published', '文章尚未发布，暂不能评论');
+    }
+    if (articleAuthorUserIds(article.id).some((ownerId) => blockBetween(user.id, ownerId))) {
+      throw new AppError(403, 'blocked', '由于拉黑关系，无法评论这篇文章');
+    }
+    if (parentComment && parentComment.author_user_id && blockBetween(user.id, parentComment.author_user_id)) {
+      throw new AppError(403, 'blocked', '由于拉黑关系，无法回复这条评论');
     }
     const comment = transaction(() => {
       const c = createComment({ scopeType: 'article', scopeId: article.id, parentId, identity, content, user });
@@ -86,9 +94,16 @@ function register(router) {
     if (post.locked) throw new AppError(422, 'post_locked', '该帖子已锁定，暂不能回复');
     const identity = ownIdentityForComment(user.id, body.identityId);
     let parentId = body.parentId || null;
+    let parentComment = null;
     if (parentId) {
-      const parent = db.prepare("SELECT * FROM comments WHERE id=? AND scope_type='post' AND scope_id=?").get(parentId, post.id);
-      if (!parent) throw new AppError(422, 'invalid_parent', '回复的评论不存在');
+      parentComment = db.prepare("SELECT * FROM comments WHERE id=? AND scope_type='post' AND scope_id=?").get(parentId, post.id);
+      if (!parentComment) throw new AppError(422, 'invalid_parent', '回复的评论不存在');
+    }
+    if (post.author_user_id && blockBetween(user.id, post.author_user_id)) {
+      throw new AppError(403, 'blocked', '由于拉黑关系，无法回复这个帖子');
+    }
+    if (parentComment && parentComment.author_user_id && blockBetween(user.id, parentComment.author_user_id)) {
+      throw new AppError(403, 'blocked', '由于拉黑关系，无法回复这条评论');
     }
     const comment = transaction(() => {
       const c = createComment({ scopeType: 'post', scopeId: post.id, parentId, identity, content, user });

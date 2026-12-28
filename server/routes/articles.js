@@ -8,6 +8,7 @@ const {
 const { requireUser, requireWriter, currentUser } = require('../auth');
 const { buildSnapshot, currentRule, qualityFor, fmtDate, parseJson } = require('../domain');
 const { ZONES } = require('../domain');
+const { blockBetween, articleAuthorUserIds } = require('../blocking');
 
 const ZONE_KEYS = ['A','B','C','D','E'];
 
@@ -226,6 +227,9 @@ function register(router) {
       if (!debateTarget || debateTarget.status !== 'published') throw new AppError(422, 'debate_target_missing', '论战目标文章不存在或已隐藏');
       if (debateTarget.author_kind !== identity.kind) {
         throw new AppError(422, 'debate_identity_mismatch', '论战身份类别必须与被反驳文章的作者身份类别一致');
+      }
+      if (articleAuthorUserIds(debateTarget.id).some((ownerId) => blockBetween(user.id, ownerId))) {
+        throw new AppError(403, 'blocked', '由于拉黑关系，无法向这篇文章发起论战');
       }
       if (citationTargets.some((t) => t.id === debateTarget.id)) { /* allowed, history keeps both */ }
     } else if (wantsDebate && body.debateTarget) {

@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { db, SERVER_DIR } = require('./db');
+const { getBlockJournalEffect } = require('./blocking');
 
 const SEED = JSON.parse(fs.readFileSync(path.join(SERVER_DIR, 'seed-data.json'), 'utf8'));
 const ZONES = SEED.zones || [];
@@ -494,6 +495,7 @@ function buildSnapshot(viewer) {
   return {
     auth,
     state,
+    config: { blockJournalEffect: getBlockJournalEffect() },
     zones: ZONES,
     users: usersMap,
     people: [],

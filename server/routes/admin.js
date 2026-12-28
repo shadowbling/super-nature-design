@@ -7,14 +7,15 @@ const { requireAdmin, requirePermission, adminPermissions, hashPassword, verifyP
 const { buildSnapshot, currentRule, qualityFor, fmtDate, fmtDateTime, relativeTime, parseJson, articleUiStatus } = require('../domain');
 const { adminJson } = require('./auth');
 const moderation = require('../moderation');
+const { getBlockJournalEffect, setBlockJournalEffect } = require('../blocking');
 
 const ADMIN_PERMISSION_CATALOG = [
   { key: 'review.read', label: '查看审核队列', group: '审核' },
   { key: 'review.write', label: '审核文章', group: '审核' },
   { key: 'content.read', label: '查看文章管理', group: '内容' },
   { key: 'content.write', label: '管理文章内容', group: '内容' },
-  { key: 'community.read', label: '查看举报与申诉', group: '社区' },
-  { key: 'community.write', label: '处理举报、申诉与用户处置', group: '社区' },
+  { key: 'community.read', label: '查看举报、申诉与拉黑关系', group: '社区' },
+  { key: 'community.write', label: '处理举报、申诉、拉黑规则与用户处置', group: '社区' },
   { key: 'journal.read', label: '查看季刊管理', group: '季刊' },
   { key: 'journal.write', label: '管理季刊与应征稿件', group: '季刊' },
   { key: 'notifications.write', label: '发布公告与消息', group: '消息' },
@@ -239,6 +240,68 @@ function adminJournalData() {
   return { journals, currentCall, journalSubmissions };
 }
 
+function buildBlockData() {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const cutoff = Date.now() - 7 * DAY_MS;
+  const rows = db.prepare(`SELECT b.user_id AS blocker_id, b.blocked_user_id AS blocked_id, b.created_at,
+      bu.nickname AS blocker_name, bu.handle AS blocker_handle, tu.nickname AS blocked_name, tu.handle AS blocked_handle
+    FROM blocks b JOIN users bu ON bu.id=b.user_id JOIN users tu ON tu.id=b.blocked_user_id
+    ORDER BY b.created_at ASC`).all().map((r) => ({ ...r, flags: [] }));
+  const recent = rows.filter((r) => new Date(r.created_at).getTime() >= cutoff);
+  const mark = (list, flag) => { for (const row of list) if (!row.flags.includes(flag)) row.flags.push(flag); };
+  const groupsBy = (key) => {
+    const map = new Map();
+    for (const row of recent) {
+      if (!map.has(row[key])) map.set(row[key], []);
+      map.get(row[key]).push(row);
+    }
+    return map;
+  };
+  function* windowGroups(list) {
+    const sorted = list.slice().sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+    for (let i = 0; i < sorted.length; i++) {
+      const start = new Date(sorted[i].created_at).getTime();
+      const group = sorted.filter((row) => {
+        const t = new Date(row.created_at).getTime();
+        return t >= start && t - start <= DAY_MS;
+      });
+      if (group.length >= 3) yield group;
+    }
+  }
+  for (const list of groupsBy('blocker_id').values()) {
+    for (const group of windowGroups(list)) {
+      mark(group, '短时间内批量拉黑');
+      const ids = [...new Set(group.map((r) => r.blocked_id))];
+      if (ids.length >= 3) {
+        const placeholders = ids.map(() => '?').join(',');
+        const shared = db.prepare(`SELECT c.scope_id FROM comments c
+          WHERE c.scope_type='article' AND c.status='visible' AND c.author_user_id IN (${placeholders})
+          GROUP BY c.scope_id HAVING COUNT(DISTINCT c.author_user_id) >= 3 LIMIT 1`).get(...ids);
+        if (shared) mark(group, '同一文章下多名评论者被拉黑');
+      }
+    }
+  }
+  for (const list of groupsBy('blocked_id').values()) {
+    for (const group of windowGroups(list)) mark(group, '被多名用户集中拉黑');
+  }
+  const relations = rows.map((r) => ({
+    blockerId: r.blocker_id, blockerName: r.blocker_name, blockerHandle: r.blocker_handle,
+    blockedId: r.blocked_id, blockedName: r.blocked_name, blockedHandle: r.blocked_handle,
+    createdAt: r.created_at, time: fmtDateTime(r.created_at), flags: r.flags, watch: r.flags.length > 0
+  })).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  const watched = relations.filter((r) => r.watch);
+  return {
+    relations,
+    summary: {
+      total: relations.length,
+      watch: watched.length,
+      watchBlockers: new Set(watched.map((r) => r.blockerId)).size,
+      watchTargets: new Set(watched.map((r) => r.blockedId)).size,
+      windowDays: 7
+    }
+  };
+}
+
 function adminBootstrap(admin) {
   const queueRows = db.prepare(`SELECT a.*, i.name AS author_name, i.kind AS author_kind, u.id AS author_user_id
     FROM articles a JOIN identities i ON i.id=a.author_identity_id LEFT JOIN users u ON u.id=i.owner_id
@@ -346,6 +409,7 @@ function adminBootstrap(admin) {
   const canMessages = can('notifications.write');
   const canAudit = can('audit.read');
   const journalData = adminJournalData();
+  const blockData = canCommunity ? buildBlockData() : { relations: [], summary: { total: 0, watch: 0, watchBlockers: 0, watchTargets: 0, windowDays: 7 } };
   return {
     articles: canContent ? allArticles : [],
     ...(canJournal ? journalData : { journals: [], currentCall: null, journalSubmissions: [] }),
@@ -355,6 +419,9 @@ function adminBootstrap(admin) {
     queue: canReview ? queue : [],
     reports: canCommunity ? reports : [],
     appeals: canCommunity ? appeals : [],
+    blockRelations: blockData.relations,
+    blockSummary: blockData.summary,
+    blockJournalEffect: canCommunity ? getBlockJournalEffect() : 'fold',
     usersAdmin: canUsers ? users : [],
     audit: canAudit ? audit : [],
     messages: canMessages ? messages : [],
@@ -379,6 +446,18 @@ function register(router) {
   router.add('GET', '/api/admin/bootstrap', async (ctx) => {
     const admin = requireAdmin(ctx.req);
     return sendJson(ctx.res, 200, { admin: adminJson(admin), data: adminBootstrap(admin) });
+  });
+
+  router.add('PATCH', '/api/admin/settings/block-journal-effect', async (ctx) => {
+    const admin = requireAdmin(ctx.req);
+    requirePermission(admin, 'community.write');
+    const body = await readJsonBody(ctx.req);
+    const effect = String(body.effect || body.value || '').trim();
+    if (!['fold', 'notice'].includes(effect)) throw new AppError(422, 'validation_error', '季刊影响方式只能是 fold 或 notice');
+    const before = getBlockJournalEffect();
+    setBlockJournalEffect(effect);
+    addAudit(admin, '修改拉黑对季刊的影响方式', 'settings', 'block_journal_effect', '拉黑对季刊的影响', { blockJournalEffect: before }, { blockJournalEffect: effect }, '管理员调整社区显示规则', ctx.req);
+    return sendJson(ctx.res, 200, { ok: true, blockJournalEffect: effect });
   });
 
   router.add('POST', '/api/admin/auth/password', async (ctx) => {

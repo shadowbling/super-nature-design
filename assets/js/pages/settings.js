@@ -117,7 +117,7 @@
           </section>
 
           <section class="settings-section" id="blocks">
-            <h2>拉黑名单</h2><p class="sub">拉黑后，对方不能查看你的主页，不会出现在你的推荐和检索结果中；季刊中的文章会被折叠。解除后这些限制立即消失。</p>
+            <h2>拉黑名单</h2><p class="sub">拉黑后，对方不能查看你的主页、评论你的文章或向你发起论战；不会出现在你的推荐和检索结果中。季刊中的对应文章默认折叠，管理员也可设为仅提示。解除后这些限制立即消失。</p>
             <div id="settings-block-list" class="small muted">加载中…</div>
           </section>
 

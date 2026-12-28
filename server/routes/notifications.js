@@ -50,6 +50,8 @@ function register(router) {
     if (!recipient) throw new AppError(404, 'user_not_found', '用户不存在');
     const blocked = db.prepare('SELECT 1 FROM blocks WHERE user_id=? AND blocked_user_id=?').get(recipientId, user.id);
     if (blocked) throw new AppError(403, 'blocked', '对方已设置不能接收你的私信');
+    const senderBlocked = db.prepare('SELECT 1 FROM blocks WHERE user_id=? AND blocked_user_id=?').get(user.id, recipientId);
+    if (senderBlocked) throw new AppError(403, 'blocked', '你已拉黑对方，无法发送私信');
     const text = requireString(body.body ?? body.text, '私信内容', 1, 5000);
     const now = nowIso();
     const result = transaction(() => {

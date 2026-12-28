@@ -223,7 +223,7 @@
         ${latest ? card('本期收录', `${SN.esc(latest.season)} · ${SN.esc(latest.theme)}`, `<div class="row" style="gap:14px"><div style="width:108px;flex:none">${SN.cover(latest)}</div><div>${statusBadge(latest)}<p class="small muted" style="margin-top:8px;line-height:1.8">${latest.articles.length} 篇文章 · ${latest.pages} 页 · 编辑 ${SN.esc(latest.editor || '编辑部')}</p><a class="text-link" href="../journal.html?id=${latest.id}" style="margin-top:8px">查看前台 ${SN.icon('arrow')}</a></div></div>`, '', false) : card('本期收录', '尚无已发布季刊', `<p class="small muted" style="line-height:1.85">还没有已发布的季刊，新期目会先出现在下方列表中。</p>`, '', false)}
       </div>
       <div style="height:12px"></div>
-      ${card('全部期目', '按出刊时间倒序', all.length ? `<div class="admin-issue-grid">${all.map((j) => `<div class="admin-issue-card"><div style="width:92px;flex:none">${SN.cover(j)}</div><div><div class="row" style="gap:6px;margin-bottom:5px">${statusBadge(j)}<span class="tiny muted">${SN.date(j.date)}</span></div><h3 style="font-size:15px;margin-bottom:4px">${SN.esc(j.season)}</h3><p class="tiny muted" style="line-height:1.6">${SN.esc(j.theme)} · ${j.articles.length} 篇 · ${j.pages || 0} 页${j.status === 'cfp' ? ' · 应征 ' + j.submissionTotal : ''}</p><div class="row" style="margin-top:10px"><button class="btn btn--quiet btn--sm" type="button" data-issue-edit="${SN.esc(j.id)}">编辑</button>${j.status === 'published' || !j.status ? `<a class="btn btn--quiet btn--sm" href="../journal.html?id=${j.id}">预览</a>` : ''}</div></div></div>`).join('')}</div>` : SN.empty('还没有季刊', '点击右上角新建一个期目。'), '', true)}
+      ${card('全部期目', '按出刊时间倒序', all.length ? `<div class="admin-issue-grid">${all.map((j) => `<div class="admin-issue-card"><div style="width:92px;flex:none">${SN.cover(j)}</div><div><div class="row" style="gap:6px;margin-bottom:5px">${statusBadge(j)}<span class="tiny muted">${SN.date(j.date)}</span></div><h3 style="font-size:15px;margin-bottom:4px">${SN.esc(j.season)}</h3><p class="tiny muted" style="line-height:1.6">${SN.esc(j.theme)} · ${j.articles.length} 篇 · ${j.pages || 0} 页${j.status === 'cfp' ? ' · 应征 ' + j.submissionTotal : ''}</p><div class="row" style="margin-top:10px"><button class="btn btn--quiet btn--sm" type="button" data-issue-edit="${SN.esc(j.id)}">编辑</button><button class="btn btn--quiet btn--sm" type="button" data-issue-toc="${SN.esc(j.id)}">目录</button>${j.status === 'published' || !j.status ? `<a class="btn btn--quiet btn--sm" href="../journal.html?id=${j.id}">预览</a>` : ''}</div></div></div>`).join('')}</div>` : SN.empty('还没有季刊', '点击右上角新建一个期目。'), '', true)}
       <div style="height:12px"></div>
       ${card('应征稿件', currentCall ? `${SN.esc(currentCall.season)} · ${SN.esc(currentCall.theme)}` : '全部期目应征记录', submissionsHtml, '', true)}`;
   }
@@ -296,7 +296,7 @@
     return `${pageHead(isSuper ? `<button class="btn btn--sm" type="button" data-adjust-admin>${SN.icon('edit')}人员调整</button>` : '<span class="small muted">仅超级管理员可调整管理员</span>')}
       <section class="a-card" style="margin-bottom:12px">
         <div class="a-card__head"><div><h2>管理员列表</h2><p>包含“系统”审核模块 · 可按名称与 ID 检索 · 点击详情查看审计日志与登录记录</p></div><div class="actions"><label class="a-search">${SN.icon('search')}<input id="admin-search" value="${SN.esc(adminSearch)}" placeholder="搜索管理员名称或 ID…"></label></div></div>
-        <div class="a-table table-wrap"><table class="table"><thead><tr><th>管理员</th><th>ID</th><th>等级 / 角色</th><th>状态</th><th>最近登录</th><th class="actions">操作</th></tr></thead><tbody>${list.length ? list.map((a) => `<tr data-admin-row><td><div class="row" style="gap:8px">${a.special ? '<span class="avatar c1">系</span>' : SN.avatar(a.name, 'c1', 'sm')}<span class="strong">${SN.esc(a.name)}</span>${a.special ? '<span class="badge badge--ink">系统模块</span>' : ''}</div></td><td class="mono" style="font-size:9px">${SN.esc(a.id)}</td><td>${a.special ? '自动审核 / 评分判定' : `Lv.${a.level} · ${SN.esc(a.role)}`}</td><td>${a.status === '正常' || a.status === '运行中' ? `<span class="status status--ok">${SN.esc(a.status)}</span>` : `<span class="status status--warn">${SN.esc(a.status)}</span>`}</td><td class="mono" style="font-size:9px;color:var(--ink-4)">${SN.esc(a.lastLogin || '—')}</td><td class="actions"><a class="btn btn--quiet btn--sm" href="detail.html?id=${encodeURIComponent(a.id)}">详情</a>${!a.special && isSuper ? `<button class="btn btn--quiet btn--sm" type="button" data-adjust-id="${SN.esc(a.id)}">调整</button>` : ''}</td></tr>`).join('') : `<tr><td colspan="6"><span class="tiny muted">没有匹配的管理员。</span></td></tr>`}</tbody></table></div>
+        <div class="a-table table-wrap"><table class="table"><thead><tr><th>管理员</th><th>ID</th><th>等级 / 角色</th><th>状态</th><th>最近登录</th><th class="actions">操作</th></tr></thead><tbody>${list.length ? list.map((a) => `<tr data-admin-row><td><div class="row" style="gap:8px">${a.special ? '<span class="avatar c1">系</span>' : SN.avatar(a.name, 'c1', 'sm')}<span class="strong">${SN.esc(a.name)}</span>${a.special ? '<span class="badge badge--ink">系统模块</span>' : ''}</div></td><td class="mono" style="font-size:9px">${SN.esc(a.id)}</td><td>${a.special ? '自动审核 / 评分判定' : `Lv.${a.level} · ${SN.esc(a.role)}`}</td><td>${a.status === '正常' || a.status === '运行中' ? `<span class="status status--ok">${SN.esc(a.status)}</span>` : `<span class="status status--warn">${SN.esc(a.status)}</span>`}</td><td class="mono" style="font-size:9px;color:var(--ink-4)">${SN.esc(a.lastLogin || '—')}</td><td class="actions"><a class="btn btn--quiet btn--sm" href="detail.html?id=${encodeURIComponent(a.id)}">详情</a>${!a.special && isSuper ? `<button class="btn btn--quiet btn--sm" type="button" data-adjust-id="${SN.esc(a.id)}">调整</button>${a.id !== (SN.adminUser && SN.adminUser.id) ? `<button class="btn btn--quiet btn--sm" type="button" data-admin-status-toggle="${SN.esc(a.id)}" data-admin-status="${a.status === '正常' ? 'disabled' : 'active'}">${a.status === '正常' ? '停用' : '启用'}</button>` : ''}` : ''}</td></tr>`).join('') : `<tr><td colspan="6"><span class="tiny muted">没有匹配的管理员。</span></td></tr>`}</tbody></table></div>
       </section>
       <div class="role-grid">${admin.roles.map((r) => `<div class="a-card role-card"><div class="row-between"><h3>${SN.esc(r.name)}</h3><span class="badge badge--${r.color === 'accent' ? 'gold' : r.color === 'pine' ? 'pine' : 'ink'}">${r.members} 人</span></div><p class="role-desc">${SN.esc(r.desc)}</p><div class="role-meta"><span>${r.members} 位成员</span><span>权限见下方矩阵</span></div></div>`).join('')}</div>
       <div style="height:12px"></div>
@@ -313,7 +313,7 @@
     const isSuper = SN.adminUser && SN.adminUser.role === '超级管理员';
     const logs = admin.audit.filter((l) => l.actor === a.name || (isSystem && l.actor === '系统'));
     const logins = admin.loginRecords.filter((l) => l.adminId === a.id);
-    return `${pageHead(`<a class="btn btn--ghost btn--sm" href="roles.html">${SN.icon('arrow')}返回管理员列表</a>${!isSystem && isSuper ? `<button class="btn btn--sm" type="button" data-adjust-id="${SN.esc(a.id)}">${SN.icon('edit')}调整等级</button>` : ''}`)}
+    return `${pageHead(`<a class="btn btn--ghost btn--sm" href="roles.html">${SN.icon('arrow')}返回管理员列表</a>${!isSystem && isSuper ? `<button class="btn btn--sm" type="button" data-adjust-id="${SN.esc(a.id)}">${SN.icon('edit')}调整等级</button>${a.id !== (SN.adminUser && SN.adminUser.id) ? `<button class="btn btn--ghost btn--sm" type="button" data-admin-status-toggle="${SN.esc(a.id)}" data-admin-status="${a.status === '正常' ? 'disabled' : 'active'}">${a.status === '正常' ? '停用账号' : '启用账号'}</button>` : ''}` : ''}`)}
       <div class="dash-grid">
         ${card(isSystem ? '系统模块' : '管理员信息', isSystem ? '不计入登录记录，展示运行时间、更新记录与现状' : '账号与权限概况', `<div class="row" style="gap:14px;align-items:flex-start">${isSystem ? '<span class="avatar c1" style="width:56px;height:56px;font-size:20px">系</span>' : SN.avatar(a.name, 'c1', 'lg')}<div><div class="p-name" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="font-family:var(--serif);font-size:24px;margin:0">${SN.esc(a.name)}</h2>${isSystem ? '<span class="badge badge--ink">系统审核模块</span>' : `<span class="badge badge--gold">Lv.${a.level} · ${SN.esc(a.role)}</span>`}</div><p class="small muted" style="margin-top:6px">ID：${SN.esc(a.id)} · ${isSystem ? '系统模块' : '管理员账号'} · 状态：${SN.esc(a.status)}</p><p class="small" style="margin-top:10px;line-height:1.8">${isSystem ? '负责自动审核、评分判定、日志归档与消息触达，不参与人工登录。' : '该管理员可通过 /admin/ 专用入口登录；登录与操作均记录在后台。'}</p></div></div><dl class="data-list" style="margin-top:14px">${isSystem ? '' : `<div class="data-row"><dt>邮箱</dt><dd>${SN.esc(a.email || '—')}</dd></div><div class="data-row"><dt>加入时间</dt><dd>${SN.esc(a.since || '—')}</dd></div><div class="data-row"><dt>最近登录</dt><dd>${SN.esc(a.lastLogin || '—')}</dd></div>`}</dl>`, `<span class="status status--ok">${SN.esc(a.status)}</span>`)}
         ${isSystem ? card('当前运行现状', '系统模块', `<dl class="data-list"><div class="data-row"><dt>运行时间</dt><dd>${SN.esc(admin.systemInfo.uptime)}</dd></div><div class="data-row"><dt>系统版本</dt><dd>${SN.esc(admin.systemInfo.version)}</dd></div><div class="data-row"><dt>最近更新</dt><dd>${SN.esc(admin.systemInfo.lastUpdate)}</dd></div><div class="data-row"><dt>下次任务</dt><dd>${SN.esc(admin.systemInfo.nextJob)}</dd></div><div class="data-row"><dt>负责模块</dt><dd>${SN.esc(admin.systemInfo.modules)}</dd></div><div class="data-row"><dt>现状</dt><dd><span class="status status--ok">${SN.esc(admin.systemInfo.status)}</span></dd></div></dl>`, '') : card('登录记录', '所有后台登录都会留痕', `<div class="table-wrap"><table class="table"><thead><tr><th>时间</th><th>设备</th><th>IP</th><th>结果</th></tr></thead><tbody>${logins.length ? logins.map((l) => `<tr><td class="mono" style="font-size:9px;white-space:nowrap">${SN.esc(l.time)}</td><td>${SN.esc(l.device)}</td><td class="mono" style="font-size:9px">${SN.esc(l.ip)}</td><td><span class="status status--ok">${SN.esc(l.result)}</span></td></tr>`).join('') : '<tr><td colspan="4"><span class="tiny muted">暂无登录记录</span></td></tr>'}</tbody></table></div>`, '', true)}
@@ -459,6 +459,8 @@
       const item = (admin.journals || []).find((j) => j.id === b.dataset.issueEdit);
       if (item) openJournalEditor(item);
     }));
+    SN.qsa('[data-issue-toc]').forEach((b) => b.addEventListener('click', () => openJournalToc(b.dataset.issueToc)));
+    SN.qsa('[data-admin-status-toggle]').forEach((b) => b.addEventListener('click', () => openAdminStatusConfirm(b.dataset.adminStatusToggle, b.dataset.adminStatus)));
     SN.qsa('[data-submission-review]').forEach((b) => b.addEventListener('click', () => {
       const sub = (admin.journalSubmissions || []).find((s) => s.id === b.dataset.submissionId);
       if (sub) openSubmissionReview(sub, b.dataset.submissionReview);
@@ -685,6 +687,26 @@
     });
   }
 
+  function openAdminStatusConfirm(id, status) {
+    if (!SN.adminServerMode) { SN.toast('管理员状态调整需要连接后端'); return; }
+    const target = (admin.admins || []).find((a) => a.id === id);
+    if (!target) { SN.toast('管理员不存在'); return; }
+    const disabling = status === 'disabled';
+    SN.openModal(`<h2>${disabling ? '停用管理员账号？' : '启用管理员账号？'}</h2><p class="m-sub">${disabling ? `停用后「${SN.esc(target.name)}」将立即退出后台，且不能再登录。已有操作记录会保留。` : `启用后「${SN.esc(target.name)}」可以重新通过后台入口登录。`}</p>
+      <div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn ${disabling ? 'btn--accent' : ''}" type="button" data-confirm-admin-status>${disabling ? '确认停用' : '确认启用'}</button></div>`);
+    const btn = SN.qs('[data-confirm-admin-status]');
+    if (!btn) return;
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      try {
+        await SN.adminApi.post('/api/admin/admins/' + encodeURIComponent(id) + '/status', { status });
+        SN.closeModal();
+        SN.toast(disabling ? '管理员已停用' : '管理员已启用');
+        setTimeout(() => location.reload(), 350);
+      } catch (error) { btn.disabled = false; SN.toast(error.message || '操作失败'); }
+    });
+  }
+
   function openPersonnelAdjust(prefillId) {
     if (!SN.adminUser || SN.adminUser.role !== '超级管理员') {
       SN.toast('只有超级管理员可以调整管理员');
@@ -844,6 +866,71 @@
         SN.toast(good ? '已收录本期季刊' : '已退回这篇应征稿');
         setTimeout(() => location.reload(), 400);
       } catch (error) { btn.disabled = false; SN.toast(error.message || '审稿失败'); }
+    });
+  }
+
+  async function refreshAdminData() {
+    if (!SN.adminServerMode) return;
+    const boot = await SN.adminApi.request('/api/admin/bootstrap');
+    if (!boot || !boot.data) return;
+    SN.adminBoot = boot;
+    Object.assign(admin, boot.data);
+    SN.data.admin = admin;
+    if (boot.data.articles) SN.data.articles = boot.data.articles;
+    if (boot.data.journals) SN.data.journals = boot.data.journals;
+    if (boot.data.currentCall !== undefined) SN.data.currentCall = boot.data.currentCall;
+  }
+
+  async function openJournalToc(journalId) {
+    if (!SN.adminServerMode) { SN.toast('季刊目录管理需要连接后端'); return; }
+    const journal = (admin.journals || []).find((j) => j.id === journalId);
+    if (!journal) { SN.toast('期目不存在'); return; }
+    const articles = (journal.articles || []).map((id) => (admin.articles || []).find((a) => a.id === id)).filter(Boolean);
+    const used = new Set((admin.journals || []).flatMap((j) => j.articles || []));
+    const candidates = (admin.articles || []).filter((a) => a.statusKey === 'published' && !used.has(a.id));
+    const canAdd = ['cfp','editing'].includes(journal.status);
+    SN.openModal(`<p class="eyebrow">ISSUE CONTENTS</p><h2 style="margin-top:8px">${SN.esc(journal.season)} · 文章目录</h2>
+      <p class="m-sub">${SN.esc(journal.theme)} · ${articles.length} 篇 · 调整顺序或移除文章后立即生效；已发布期目的通知会同步发作者。</p>
+      <div class="stack" style="gap:10px;max-height:42vh;overflow:auto;margin-top:12px">
+        ${articles.length ? articles.map((a, i) => `<div class="row-between" style="border:1px solid var(--rule);padding:10px 12px;background:#fbfbf8"><div style="min-width:0"><span class="mini-no">${String(i + 1).padStart(2, '0')}</span> <strong style="font-size:12px">${SN.esc(a.title)}</strong><div class="tiny muted" style="margin-top:4px">${SN.esc(a.author.name)} · ${SN.esc(a.no)} · ${SN.zone(a.zone).key} 区</div></div><div class="row" style="gap:4px;flex:none"><button class="btn btn--quiet btn--sm" type="button" data-toc-move="up" data-toc-index="${i}" ${i === 0 ? 'disabled' : ''}>上移</button><button class="btn btn--quiet btn--sm" type="button" data-toc-move="down" data-toc-index="${i}" ${i === articles.length - 1 ? 'disabled' : ''}>下移</button><button class="btn btn--quiet btn--sm" type="button" style="color:var(--danger)" data-toc-remove="${SN.esc(a.id)}">移除</button></div></div>`).join('') : SN.empty('目录中还没有文章', '从下方选择已发布文章，或在应征稿件中点击“收录”。')}
+      </div>
+      ${canAdd ? `<div class="row" style="margin-top:16px"><select class="select" id="toc-add-article">${candidates.length ? candidates.map((a) => `<option value="${SN.esc(a.id)}">${SN.esc(a.no)} · ${SN.esc(a.title)}</option>`).join('') : '<option value="">没有可加入的已发布文章</option>'}</select><button class="btn btn--sm" type="button" data-toc-add ${candidates.length ? '' : 'disabled'}>加入目录</button></div>` : '<div class="notice" style="margin-top:14px">这个期目已发布或已归档，目前只允许调整顺序和移除文章。</div>'}
+      <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn btn--ghost" type="button" data-close>关闭</button></div>`);
+    const ids = articles.map((a) => a.id);
+    SN.qsa('[data-toc-move]').forEach((b) => b.addEventListener('click', async () => {
+      const index = Number(b.dataset.tocIndex);
+      const swap = b.dataset.tocMove === 'up' ? index - 1 : index + 1;
+      if (swap < 0 || swap >= ids.length) return;
+      const next = ids.slice();
+      [next[index], next[swap]] = [next[swap], next[index]];
+      b.disabled = true;
+      try {
+        await SN.adminApi.post('/api/admin/journals/' + encodeURIComponent(journal.id) + '/articles/reorder', { articleIds: next });
+        await refreshAdminData();
+        openJournalToc(journal.id);
+      } catch (error) { b.disabled = false; SN.toast(error.message || '排序失败'); }
+    }));
+    SN.qsa('[data-toc-remove]').forEach((b) => b.addEventListener('click', async () => {
+      if (!window.confirm('从这期季刊中移除这篇文章？')) return;
+      b.disabled = true;
+      try {
+        await SN.adminApi.del('/api/admin/journals/' + encodeURIComponent(journal.id) + '/articles/' + encodeURIComponent(b.dataset.tocRemove));
+        await refreshAdminData();
+        SN.toast('文章已从目录移除');
+        openJournalToc(journal.id);
+      } catch (error) { b.disabled = false; SN.toast(error.message || '移除失败'); }
+    }));
+    const addBtn = SN.qs('[data-toc-add]');
+    if (addBtn) addBtn.addEventListener('click', async () => {
+      const articleId = document.getElementById('toc-add-article').value;
+      if (!articleId) return;
+      addBtn.disabled = true;
+      try {
+        await SN.adminApi.post('/api/admin/journals/' + encodeURIComponent(journal.id) + '/articles', { articleId });
+        await refreshAdminData();
+        SN.toast('文章已加入目录');
+        openJournalToc(journal.id);
+      } catch (error) { addBtn.disabled = false; SN.toast(error.message || '加入失败'); }
     });
   }
 

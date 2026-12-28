@@ -635,6 +635,29 @@ function register(router) {
     return sendJson(ctx.res, created ? 201 : 200, { ok: true, adminId: existing.id, role: role.name, created, initialPassword: created ? initialPassword : null });
   });
 
+  router.add('POST', '/api/admin/admins/:id/status', async (ctx) => {
+    const admin = requireAdmin(ctx.req);
+    requireSuper(admin);
+    const body = await readJsonBody(ctx.req);
+    const status = String(body.status || '');
+    if (!['active','disabled'].includes(status)) throw new AppError(422, 'validation_error', '管理员状态不合法');
+    const target = db.prepare('SELECT * FROM admins WHERE id=?').get(ctx.params.id);
+    if (!target) throw new AppError(404, 'admin_not_found', '管理员不存在');
+    if (target.id === admin.id && status === 'disabled') throw new AppError(422, 'self_disable', '不能停用当前登录的管理员账号');
+    if (status === 'disabled' && target.role_id === 'role_super') {
+      const others = db.prepare(`SELECT COUNT(*) AS n FROM admins WHERE role_id='role_super' AND status='active' AND id<>?`).get(target.id).n;
+      if (!others) throw new AppError(422, 'last_super_admin', '至少需要保留一名可用的超级管理员');
+    }
+    const now = nowIso();
+    transaction(() => {
+      db.prepare('UPDATE admins SET status=?, updated_at=? WHERE id=?').run(status, now, target.id);
+      if (status === 'disabled') db.prepare('DELETE FROM admin_sessions WHERE admin_id=?').run(target.id);
+      addAudit(admin, status === 'disabled' ? '停用管理员' : '启用管理员', 'admin', target.id, target.display_name,
+        { status: target.status }, { status }, null, ctx.req);
+    });
+    return sendJson(ctx.res, 200, { ok: true, adminId: target.id, status });
+  });
+
   router.add('POST', '/api/admin/announcements', async (ctx) => {
     const admin = requireAdmin(ctx.req);
     requirePermission(admin, 'notifications.write');
@@ -833,6 +856,89 @@ function register(router) {
       addAudit(admin, '季刊退稿', 'journal_submission', sub.id, sub.article_title, { status: sub.status }, { status: 'rejected', journalId: journal.id }, note, ctx.req);
     });
     return sendJson(ctx.res, 200, { ok: true, status: 'rejected', articleId: sub.article_id, journalId: journal.id });
+  });
+
+  router.add('POST', '/api/admin/journals/:id/articles', async (ctx) => {
+    const admin = requireAdmin(ctx.req);
+    requirePermission(admin, 'journal.write');
+    const body = await readJsonBody(ctx.req);
+    const articleId = requireString(body.articleId, '文章', 1, 120);
+    const journal = db.prepare('SELECT * FROM journals WHERE id=? AND deleted_at IS NULL').get(ctx.params.id);
+    if (!journal) throw new AppError(404, 'journal_not_found', '季刊不存在');
+    if (!['cfp','editing'].includes(journal.status)) throw new AppError(422, 'journal_closed', '只有征稿中或编校中的季刊可以手动添加文章');
+    const article = db.prepare(`SELECT a.id, a.title, a.article_no, a.status, i.owner_id, i.name AS author_name
+      FROM articles a JOIN identities i ON i.id=a.author_identity_id WHERE a.id=? AND a.deleted_at IS NULL`).get(articleId);
+    if (!article) throw new AppError(404, 'article_not_found', '文章不存在');
+    if (article.status !== 'published') throw new AppError(422, 'not_published', '只有已发布的文章可以加入季刊');
+    const existing = db.prepare('SELECT journal_id FROM journal_articles WHERE article_id=?').get(articleId);
+    if (existing) throw new AppError(existing.journal_id === journal.id ? 422 : 409, 'already_in_journal', '这篇文章已经被季刊收录');
+    const position = db.prepare('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM journal_articles WHERE journal_id=?').get(journal.id).n;
+    const now = nowIso();
+    transaction(() => {
+      db.prepare('INSERT INTO journal_articles(journal_id, article_id, position, added_at) VALUES(?,?,?,?)').run(journal.id, article.id, position, now);
+      const sub = db.prepare('SELECT * FROM journal_submissions WHERE journal_id=? AND article_id=?').get(journal.id, article.id);
+      if (sub) {
+        db.prepare(`UPDATE journal_submissions SET status='accepted', reviewed_by_admin_id=?, reviewed_at=?, review_reason=?, updated_at=? WHERE id=?`)
+          .run(admin.id, now, '编辑手动收录', now, sub.id);
+      } else {
+        db.prepare(`INSERT INTO journal_submissions(id, journal_id, article_id, submitted_by_user_id, note, status, reviewed_by_admin_id,
+            reviewed_at, review_reason, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`).run(
+          randomId('js_', 8), journal.id, article.id, article.owner_id, '编辑手动收录', 'accepted', admin.id, now, '编辑手动收录', now, now
+        );
+      }
+      db.prepare(`UPDATE journal_submissions SET status='rejected', reviewed_by_admin_id=?, reviewed_at=?, review_reason=?, updated_at=?
+        WHERE article_id=? AND journal_id<>? AND status IN ('pending','submitted')`).run(admin.id, now, '已入选其他季刊', now, article.id, journal.id);
+      notify(article.owner_id, '季刊', `《${article.title}》已入选《${journal.theme}》`,
+        `${journal.season} 编辑部已将你的文章加入本期目录。`, `journal.html?id=${journal.id}`);
+      addAudit(admin, '手动加入季刊目录', 'journal_article', `${journal.id}:${article.id}`, article.title, { journalId: journal.id },
+        { accepted: true, position }, '编辑手动收录', ctx.req);
+    });
+    return sendJson(ctx.res, 201, { ok: true, journalId: journal.id, articleId: article.id });
+  });
+
+  router.add('DELETE', '/api/admin/journals/:id/articles/:articleId', async (ctx) => {
+    const admin = requireAdmin(ctx.req);
+    requirePermission(admin, 'journal.write');
+    const journal = db.prepare('SELECT * FROM journals WHERE id=? AND deleted_at IS NULL').get(ctx.params.id);
+    if (!journal) throw new AppError(404, 'journal_not_found', '季刊不存在');
+    const article = db.prepare(`SELECT a.id, a.title, i.owner_id FROM articles a JOIN identities i ON i.id=a.author_identity_id WHERE a.id=?`).get(ctx.params.articleId);
+    const link = db.prepare('SELECT 1 FROM journal_articles WHERE journal_id=? AND article_id=?').get(journal.id, ctx.params.articleId);
+    if (!link) throw new AppError(404, 'journal_article_not_found', '这篇文章不在该期季刊目录中');
+    const now = nowIso();
+    transaction(() => {
+      db.prepare('DELETE FROM journal_articles WHERE journal_id=? AND article_id=?').run(journal.id, ctx.params.articleId);
+      db.prepare('DELETE FROM journal_submissions WHERE journal_id=? AND article_id=?').run(journal.id, ctx.params.articleId);
+      const remaining = db.prepare('SELECT article_id FROM journal_articles WHERE journal_id=? ORDER BY position, added_at').all(journal.id);
+      remaining.forEach((row, index) => db.prepare('UPDATE journal_articles SET position=? WHERE journal_id=? AND article_id=?').run(index, journal.id, row.article_id));
+      notify(article?.owner_id, '季刊', `《${article?.title || ctx.params.articleId}》已从《${journal.theme}》目录移除`,
+        `${journal.season} 的目录已更新。`, 'journals.html');
+      if (journal.status === 'published') {
+        for (const sub of db.prepare('SELECT user_id FROM journal_subscribers WHERE journal_id=?').all(journal.id)) {
+          notify(sub.user_id, '季刊', `${journal.season}目录已更新`, '本期季刊的一篇文章已从目录移除。', `journal.html?id=${journal.id}`);
+        }
+      }
+      addAudit(admin, '移除季刊目录文章', 'journal_article', `${journal.id}:${ctx.params.articleId}`, article?.title || ctx.params.articleId,
+        { journalId: journal.id, accepted: true }, { accepted: false }, '目录调整', ctx.req);
+    });
+    return sendJson(ctx.res, 200, { ok: true, journalId: journal.id, articleId: ctx.params.articleId });
+  });
+
+  router.add('POST', '/api/admin/journals/:id/articles/reorder', async (ctx) => {
+    const admin = requireAdmin(ctx.req);
+    requirePermission(admin, 'journal.write');
+    const body = await readJsonBody(ctx.req);
+    const journal = db.prepare('SELECT * FROM journals WHERE id=? AND deleted_at IS NULL').get(ctx.params.id);
+    if (!journal) throw new AppError(404, 'journal_not_found', '季刊不存在');
+    const current = db.prepare('SELECT article_id FROM journal_articles WHERE journal_id=? ORDER BY position, added_at').all(journal.id).map((r) => r.article_id);
+    const requested = Array.isArray(body.articleIds) ? body.articleIds.map(String) : null;
+    if (!requested || requested.length !== current.length || new Set(requested).size !== requested.length || requested.some((id) => !current.includes(id))) {
+      throw new AppError(422, 'invalid_order', '文章目录顺序数据与当前期目不一致，请刷新后重试');
+    }
+    transaction(() => {
+      requested.forEach((articleId, index) => db.prepare('UPDATE journal_articles SET position=? WHERE journal_id=? AND article_id=?').run(index, journal.id, articleId));
+      addAudit(admin, '调整季刊目录顺序', 'journal', journal.id, `${journal.season} · ${journal.theme}`, null, { articleIds: requested }, null, ctx.req);
+    });
+    return sendJson(ctx.res, 200, { ok: true, journalId: journal.id, articleIds: requested });
   });
 }
 

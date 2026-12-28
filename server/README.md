@@ -54,7 +54,8 @@ node server/index.js
 - 管理员社区处置：`POST /api/admin/reports/:id/resolve`（关闭 / 删除 / 隐藏 / 警告 / 禁言 / 转交）、`POST /api/admin/appeals/:id/resolve`（维持 / 撤销处罚并恢复内容 / 转交）、`POST /api/admin/users/:id/sanctions`、`POST /api/admin/sanctions/:id/revoke`
 - 管理员评分与权限：`POST /api/admin/rules`（发布新规则版本并立即重算文章状态）、`POST /api/admin/admins`（新建或调整管理员角色，新账号返回随机初始密码）
 - 管理员消息：`POST /api/admin/announcements`、`PATCH /api/admin/announcements/:id`、`POST /api/admin/announcements/:id/withdraw`、`POST /api/admin/announcements/:id/publish`（发布时投递到全部活跃用户的消息中心）
-- 管理员季刊：`POST /api/admin/journals`（新建期目）、`PATCH /api/admin/journals/:id`（修改简介 / 征稿要求 / 状态 / 卷首语等，发布时通知收录作者和订阅者）、`POST /api/admin/journals/:id/submissions/:submissionId/review`（收录 / 不收录，自动拦截一稿多录并通知作者）
+- 管理员季刊：`POST /api/admin/journals`（新建期目）、`PATCH /api/admin/journals/:id`（修改简介 / 征稿要求 / 状态 / 卷首语等，发布时通知收录作者和订阅者）、`POST /api/admin/journals/:id/submissions/:submissionId/review`（收录 / 不收录，自动拦截一稿多录并通知作者）、`POST /api/admin/journals/:id/articles`（手动加入已发布文章）、`DELETE /api/admin/journals/:id/articles/:articleId`（从目录移除）、`POST /api/admin/journals/:id/articles/reorder`（调整目录顺序）
+- 管理员账号状态：`POST /api/admin/admins/:id/status`（启用 / 停用，停用会立即清除会话；不能停用自己或最后一个可用的超级管理员）
 
 ## 数据库
 
@@ -69,7 +70,7 @@ node server/index.js
 
 关键约束：一人对一篇文章只有一条 reaction；收藏/关注/拉黑复合主键；文章编号唯一；`journal_articles.article_id` 唯一；身份使用 `author_identity_id` 外键而不是复制作者名字；删除采用 `deleted_at` 软删除。
 
-> 当前稿件显示、评分和文章编号以数据库为准。原型阶段导入的浏览/赞踩数字作为历史基数保留。用户处置（警告 / 限流 / 封禁 / 身份冻结）、举报与申诉复核、公告消息投递、评分规则版本、管理员角色调整、浏览历史、用户申诉、季刊期目编辑与应征稿件审核均已接入；季刊文章拖拽排序/从已发布文章手动加入、管理员账号停用和自定义角色权限定义等仍在继续接入。
+> 当前稿件显示、评分和文章编号以数据库为准。原型阶段导入的浏览/赞踩数字作为历史基数保留。用户处置（警告 / 限流 / 封禁 / 身份冻结）、举报与申诉复核、公告消息投递、评分规则版本、管理员角色调整、浏览历史、用户申诉、季刊期目编辑与应征稿件审核均已接入；季刊文章顺序调整（上移/下移）、手动加入/移除已实现；自定义角色权限编辑、关注者/粉丝列表真实化、联合投稿与邮箱/手机验证等仍在继续接入。
 
 ## 管理员账号
 

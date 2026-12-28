@@ -50,7 +50,7 @@ curl -fsSK https://www.supernaturelib.com/api/health
 /www/server/nginx/sbin/nginx -t
 ```
 
-如只更新前台静态文件，把新页面与 `assets/`、`admin/` 复制到 `/www/wwwroot/supernaturelib`，保留 `.well-known`，并确认文件属主为 `www:www`。
+如只更新前台静态文件，把新页面与 `assets/`、`admin/` 复制到 `/www/wwwroot/supernaturelib`，保留 `.well-known`，并确认文件属主为 `www:www`。页面引用静态资源时带有 `?v=20261228r2` 版本查询参数；更新 JS/CSS 后请同步更新这些版本号，避免用户浏览器使用旧缓存。
 
 ## 数据备份
 

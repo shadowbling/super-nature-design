@@ -344,14 +344,124 @@
       </div>`;
   }
 
+  function auditRowHtml(l) {
+    return `<tr><td class="mono" style="font-size:9px">${l.id}</td><td class="mono" style="font-size:9px;color:var(--ink-4);white-space:nowrap">${SN.esc(l.time)}</td><td>${SN.esc(l.actor)}</td><td><span class="strong">${SN.esc(l.action)}</span></td><td class="mono" style="font-size:9px">${SN.esc(l.target)}</td><td style="color:var(--ink-3);font-size:9.5px">${SN.esc(l.detail)}</td><td><span class="log-type ${l.type === 'default' ? '' : l.type}">${l.type === 'ok' ? '成功' : l.type === 'danger' ? '风险' : l.type === 'warn' ? '警告' : '记录'}</span></td></tr>`;
+  }
+
+  function auditPaginationHtml() {
+    const pages = Math.max(1, auditPages || 1);
+    const page = Math.min(Math.max(1, auditFilters.page || 1), pages);
+    const total = auditItems ? auditTotal : ((admin.audit || []).length);
+    return `<span>共 ${total} 条 · 每页 50 条${pages > 1 ? ` · 第 ${page} / ${pages} 页` : ''}</span><div class="pages"><button class="page-btn" type="button" data-audit-page="${page - 1}" ${page <= 1 ? 'disabled' : ''}>‹</button><button class="page-btn is-current" type="button">${page}</button><button class="page-btn" type="button" data-audit-page="${page + 1}" ${page >= pages ? 'disabled' : ''}>›</button></div>`;
+  }
+
+  function updateAuditResults() {
+    const tbody = document.getElementById('audit-tbody');
+    const count = document.getElementById('audit-count');
+    const pager = document.getElementById('audit-pagination');
+    const items = auditItems || [];
+    if (tbody) tbody.innerHTML = items.length ? items.map(auditRowHtml).join('') : '<tr><td colspan="7"><span class="tiny muted">没有匹配的审计日志。</span></td></tr>';
+    if (count) count.textContent = `共 ${auditTotal} 条`;
+    if (pager) pager.innerHTML = auditPaginationHtml();
+  }
+
   function renderAudit() {
-    return `${pageHead(`<button class="btn btn--ghost btn--sm" data-export>${SN.icon('download')}导出日志</button>`)}
+    const canExport = SN.adminServerMode && adminIsSuper();
+    const items = auditItems || admin.audit || [];
+    const total = auditItems ? auditTotal : items.length;
+    const categories = [['all','全部操作'],['审核','审核'],['社区处置','社区处置'],['系统','系统']];
+    const levels = [['all','全部级别'],['ok','成功'],['danger','风险'],['warn','警告'],['default','记录']];
+    const actions = canExport
+      ? `<button class="btn btn--ghost btn--sm" type="button" data-audit-export="csv">${SN.icon('download')}导出 CSV</button><button class="btn btn--ghost btn--sm" type="button" data-audit-export="json">导出 JSON</button>`
+      : (SN.adminServerMode ? '<span class="small muted">仅超级管理员可导出日志</span>' : '');
+    return `${pageHead(actions)}
       <section class="a-card">
-        <div class="a-tabs"><button class="a-tab is-active">全部操作 <span class="n">8</span></button><button class="a-tab">审核</button><button class="a-tab">社区处置</button><button class="a-tab">系统</button></div>
-        <div class="audit-filter"><label class="a-search">${SN.icon('search')}<input placeholder="搜索操作人、目标或详情…"></label><select class="a-select"><option>全部类型</option><option>审核通过</option><option>举报处理</option><option>异常投票</option><option>登录失败</option></select><input class="input" type="date" value="2026-12-13" style="height:30px;font-size:10px;max-width:140px"><span class="grow"></span><span class="tiny muted">共 2,841 条</span></div>
-        <div class="a-table table-wrap"><table class="table"><thead><tr><th>日志号</th><th>时间</th><th>操作人</th><th>动作</th><th>目标</th><th>详情</th><th>类型</th></tr></thead><tbody>${admin.audit.map((l) => `<tr><td class="mono" style="font-size:9px">${l.id}</td><td class="mono" style="font-size:9px;color:var(--ink-4);white-space:nowrap">${l.time}</td><td>${SN.esc(l.actor)}</td><td><span class="strong">${SN.esc(l.action)}</span></td><td class="mono" style="font-size:9px">${SN.esc(l.target)}</td><td style="color:var(--ink-3);font-size:9.5px">${SN.esc(l.detail)}</td><td><span class="log-type ${l.type === 'default' ? '' : l.type}">${l.type === 'ok' ? '成功' : l.type === 'danger' ? '风险' : l.type === 'warn' ? '警告' : '记录'}</span></td></tr>`).join('')}</tbody></table></div>
-        <div class="a-pagination"><span>共 2,841 条 · 每页 50 条</span><div class="pages"><button class="page-btn" disabled>‹</button><button class="page-btn is-current">1</button><button class="page-btn">2</button><button class="page-btn">3</button><button class="page-btn">›</button></div></div>
+        <div class="a-tabs">${categories.map(([value, label]) => `<button class="a-tab ${auditFilters.category === value ? 'is-active' : ''}" type="button" data-audit-category="${value}">${label}</button>`).join('')}</div>
+        <div class="audit-filter"><label class="a-search">${SN.icon('search')}<input id="audit-q" value="${SN.esc(auditFilters.q)}" placeholder="搜索操作人、动作、目标、依据、详情或 IP…"></label><select class="a-select" id="audit-level">${levels.map(([value, label]) => `<option value="${value}" ${auditFilters.level === value ? 'selected' : ''}>${label}</option>`).join('')}</select><input class="input" id="audit-date" type="date" value="${SN.esc(auditFilters.date)}" style="height:30px;font-size:10px;max-width:140px"><span class="grow"></span><span class="tiny muted" id="audit-count">共 ${total} 条</span></div>
+        <div class="a-table table-wrap"><table class="table"><thead><tr><th>日志号</th><th>时间</th><th>操作人</th><th>动作</th><th>目标</th><th>详情</th><th>类型</th></tr></thead><tbody id="audit-tbody">${items.length ? items.map(auditRowHtml).join('') : '<tr><td colspan="7"><span class="tiny muted">没有匹配的审计日志。</span></td></tr>'}</tbody></table></div>
+        <div class="a-pagination" id="audit-pagination">${auditPaginationHtml()}</div>
       </section>`;
+  }
+
+  async function loadAudit(page = 1) {
+    if (!SN.adminServerMode) return;
+    auditFilters.page = Math.max(1, Number(page) || 1);
+    const seq = ++auditRequestSeq;
+    const params = new URLSearchParams();
+    if (auditFilters.q) params.set('q', auditFilters.q);
+    if (auditFilters.level && auditFilters.level !== 'all') params.set('level', auditFilters.level);
+    if (auditFilters.category && auditFilters.category !== 'all') params.set('category', auditFilters.category);
+    if (auditFilters.date) params.set('date', auditFilters.date);
+    params.set('page', String(auditFilters.page));
+    params.set('limit', '50');
+    try {
+      const res = await SN.adminApi.request('/api/admin/audit?' + params.toString());
+      if (seq !== auditRequestSeq) return;
+      auditItems = res.items || [];
+      auditTotal = res.total || 0;
+      auditPages = res.pages || 1;
+      auditFilters.page = res.page || 1;
+      updateAuditResults();
+    } catch (error) {
+      if (seq === auditRequestSeq) SN.toast(error.message || '审计日志读取失败');
+    }
+  }
+
+  async function exportAudit(format) {
+    if (!SN.adminServerMode) { SN.toast('审计日志导出需要连接后端'); return; }
+    const params = new URLSearchParams();
+    if (auditFilters.q) params.set('q', auditFilters.q);
+    if (auditFilters.level && auditFilters.level !== 'all') params.set('level', auditFilters.level);
+    if (auditFilters.category && auditFilters.category !== 'all') params.set('category', auditFilters.category);
+    if (auditFilters.date) params.set('date', auditFilters.date);
+    params.set('format', format);
+    try {
+      const res = await fetch('/api/admin/audit/export?' + params.toString(), { credentials: 'same-origin', headers: { 'X-Requested-With': 'SuperNature' } });
+      if (!res.ok) {
+        let message = '导出失败';
+        try { const json = await res.json(); message = (json && json.error && json.error.message) || message; } catch (e) { /* ignore */ }
+        throw new Error(message);
+      }
+      const blob = await res.blob();
+      const disposition = res.headers.get('Content-Disposition') || '';
+      const match = disposition.match(/filename="?([^";]+)"?/);
+      const filename = match ? match[1] : `audit-logs.${format}`;
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url; link.download = filename;
+      document.body.appendChild(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      SN.toast('审计日志已导出');
+      await loadAudit(1);
+    } catch (error) {
+      SN.toast(error.message || '导出失败');
+    }
+  }
+
+  function initAuditPage() {
+    if (!SN.adminServerMode) return;
+    const qInput = document.getElementById('audit-q');
+    const levelInput = document.getElementById('audit-level');
+    const dateInput = document.getElementById('audit-date');
+    if (qInput) qInput.addEventListener('input', () => {
+      auditFilters.q = qInput.value.trim();
+      clearTimeout(auditTimer);
+      auditTimer = setTimeout(() => loadAudit(1), 250);
+    });
+    if (levelInput) levelInput.addEventListener('change', () => { auditFilters.level = levelInput.value; loadAudit(1); });
+    if (dateInput) dateInput.addEventListener('change', () => { auditFilters.date = dateInput.value; loadAudit(1); });
+    SN.qsa('[data-audit-category]').forEach((b) => b.addEventListener('click', () => {
+      auditFilters.category = b.dataset.auditCategory || 'all';
+      SN.qsa('[data-audit-category]').forEach((x) => x.classList.toggle('is-active', x === b));
+      loadAudit(1);
+    }));
+    const pager = document.getElementById('audit-pagination');
+    if (pager) pager.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-audit-page]');
+      if (btn && !btn.disabled) loadAudit(Number(btn.dataset.auditPage));
+    });
+    SN.qsa('[data-audit-export]').forEach((b) => b.addEventListener('click', () => exportAudit(b.dataset.auditExport)));
+    loadAudit(auditFilters.page || 1);
   }
 
   function renderRoles() {
@@ -422,6 +532,12 @@
   let messageFilter = '全部';
   let communityTab = 'reports';
   let adminSearch = '';
+  const auditFilters = { q: '', level: 'all', category: 'all', date: '', page: 1 };
+  let auditItems = null;
+  let auditTotal = 0;
+  let auditPages = 1;
+  let auditTimer = null;
+  let auditRequestSeq = 0;
   const renderers = {
     dashboard: renderDashboard, review: renderReview, articles: renderArticles, users: renderUsers,
     community: renderCommunity, journals: renderJournals, scoring: renderScoring,
@@ -654,6 +770,7 @@
       const q = rsearch.value.trim().toLowerCase();
       SN.qsa('.queue-item').forEach((it) => { it.style.display = !q || it.textContent.toLowerCase().includes(q) ? '' : 'none'; });
     });
+    if (current === 'audit') initAuditPage();
   }
 
   function renderMessagesPage() {

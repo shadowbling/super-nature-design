@@ -45,6 +45,56 @@ function addAudit(admin, action, targetType, targetId, targetLabel, before, afte
     req?.ip || null, nowIso()
   );
 }
+function auditLevelFor(action) {
+  if (/拒绝|封禁|删除|失败|异常/.test(action)) return 'danger';
+  if (/审核通过|通过|恢复/.test(action)) return 'ok';
+  if (/预警|锁定|申诉/.test(action)) return 'warn';
+  return 'default';
+}
+
+function auditCategoryFor(action) {
+  const s = String(action || '');
+  if (/审核/.test(s)) return '审核';
+  if (/举报|申诉|拉黑|封禁|禁言|警告|处置|限流|撤销处罚|隐藏内容|删除内容|删除评论|删除帖子/.test(s)) return '社区处置';
+  return '系统';
+}
+
+function mapAuditRow(l) {
+  const type = auditLevelFor(l.action);
+  return {
+    id: 'L-' + l.id, time: fmtDateTime(l.created_at).slice(5, 16), createdAt: l.created_at,
+    actor: l.actor_name || l.actor_id || '系统', action: l.action, target: l.target_label || l.target_id || '',
+    detail: l.basis || l.after_json || '', type, category: auditCategoryFor(l.action), ip: l.ip || '',
+    actorId: l.actor_id || '', actorRole: l.actor_role || '', targetType: l.target_type || '', targetId: l.target_id || '',
+    basis: l.basis || '', beforeJson: l.before_json || '', afterJson: l.after_json || ''
+  };
+}
+
+function queryAuditRows(filters = {}) {
+  const q = String(filters.q || '').trim().slice(0, 120);
+  const level = String(filters.level || '').trim();
+  const category = String(filters.category || '').trim();
+  const date = String(filters.date || '').trim();
+  if (level && !['ok', 'danger', 'warn', 'default'].includes(level)) throw new AppError(422, 'validation_error', '日志级别不合法');
+  if (category && !['审核', '社区处置', '系统'].includes(category)) throw new AppError(422, 'validation_error', '日志分类不合法');
+  const where = [];
+  const params = [];
+  if (q) {
+    const like = `%${q}%`;
+    where.push(`(actor_name LIKE ? OR actor_id LIKE ? OR action LIKE ? OR target_label LIKE ? OR target_id LIKE ? OR basis LIKE ? OR after_json LIKE ? OR before_json LIKE ? OR ip LIKE ?)`);
+    params.push(like, like, like, like, like, like, like, like, like);
+  }
+  if (date) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new AppError(422, 'validation_error', '日期格式应为 YYYY-MM-DD');
+    const start = new Date(date + 'T00:00:00+08:00');
+    if (Number.isNaN(start.getTime())) throw new AppError(422, 'validation_error', '日期不合法');
+    where.push('created_at >= ? AND created_at < ?');
+    params.push(start.toISOString(), new Date(start.getTime() + 86400000).toISOString());
+  }
+  const rows = db.prepare(`SELECT * FROM audit_logs ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY created_at DESC`).all(...params);
+  return rows.map(mapAuditRow).filter((row) => (!level || row.type === level) && (!category || row.category === category));
+}
+
 function notify(userId, kind, title, body, link) {
   if (!userId) return;
   db.prepare(`INSERT INTO notifications(id, user_id, kind, title, body, link, from_label, severity, created_at)
@@ -336,11 +386,7 @@ function adminBootstrap(admin) {
     status: a.status === 'open' ? '待复核' : a.status === 'reviewing' ? '处理中' : a.status === 'accepted' ? '已通过' : '已维持',
     action: a.resolution || '', resolution: a.resolution || ''
   }));
-  const audit = db.prepare('SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 200').all().map((l) => ({
-    id: 'L-' + l.id, time: fmtDateTime(l.created_at).slice(5, 16), actor: l.actor_name || l.actor_id || '系统',
-    action: l.action, target: l.target_label || l.target_id || '', detail: l.basis || l.after_json || '',
-    type: /拒绝|封禁|删除|失败|异常/.test(l.action) ? 'danger' : /审核通过|通过|恢复/.test(l.action) ? 'ok' : /预警|锁定|申诉/.test(l.action) ? 'warn' : 'default'
-  }));
+  const audit = db.prepare('SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 200').all().map(mapAuditRow);
   const messages = db.prepare('SELECT * FROM announcements ORDER BY created_at DESC').all().map((m) => {
     const audience = parseJson(m.audience_json, {});
     const type = ['公告','站内信','审核通知'].includes(audience.type) ? audience.type : '公告';
@@ -446,6 +492,59 @@ function register(router) {
   router.add('GET', '/api/admin/bootstrap', async (ctx) => {
     const admin = requireAdmin(ctx.req);
     return sendJson(ctx.res, 200, { admin: adminJson(admin), data: adminBootstrap(admin) });
+  });
+
+  router.add('GET', '/api/admin/audit', async (ctx) => {
+    const admin = requireAdmin(ctx.req);
+    requirePermission(admin, 'audit.read');
+    const page = Math.max(1, Number.parseInt(ctx.query.page, 10) || 1);
+    const limit = Math.min(200, Math.max(1, Number.parseInt(ctx.query.limit, 10) || 50));
+    const all = queryAuditRows({ q: ctx.query.q, level: ctx.query.level, category: ctx.query.category, date: ctx.query.date });
+    const total = all.length;
+    const pages = Math.max(1, Math.ceil(total / limit));
+    const safePage = Math.min(page, pages);
+    return sendJson(ctx.res, 200, {
+      items: all.slice((safePage - 1) * limit, safePage * limit), total, page: safePage, pages, limit
+    });
+  });
+
+  router.add('GET', '/api/admin/audit/export', async (ctx) => {
+    const admin = requireAdmin(ctx.req);
+    requireSuper(admin);
+    const format = String(ctx.query.format || 'csv').trim().toLowerCase();
+    if (!['csv', 'json'].includes(format)) throw new AppError(422, 'validation_error', '导出格式只能是 csv 或 json');
+    const filters = { q: ctx.query.q || '', level: ctx.query.level || '', category: ctx.query.category || '', date: ctx.query.date || '' };
+    const logs = queryAuditRows(filters);
+    const levelLabel = { ok: '成功', danger: '风险', warn: '警告', default: '记录' };
+    const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+    const fileName = `audit-logs-${stamp}.${format}`;
+    let body;
+    let contentType;
+    if (format === 'csv') {
+      const cell = (value) => {
+        let s = String(value == null ? '' : value);
+        if (/^[=+\-@]/.test(s)) s = "'" + s;
+        return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+      };
+      const header = ['日志号', '记录时间', '操作人', '动作', '分类', '级别', '目标', '详情', 'IP', '变更前', '变更后'];
+      const lines = logs.map((l) => [l.id, l.createdAt, l.actor, l.action, l.category, levelLabel[l.type] || l.type, l.target, l.detail, l.ip, l.beforeJson, l.afterJson].map(cell).join(','));
+      body = '\uFEFF' + [header.join(','), ...lines].join('\r\n') + '\r\n';
+      contentType = 'text/csv; charset=utf-8';
+    } else {
+      body = JSON.stringify({
+        exportedAt: new Date().toISOString(),
+        exportedBy: { id: admin.id, name: admin.display_name, role: admin.role_name },
+        format: 'json', count: logs.length, filters, logs
+      }, null, 2);
+      contentType = 'application/json; charset=utf-8';
+    }
+    addAudit(admin, `导出审计日志（${format.toUpperCase()}）`, 'audit', 'audit_logs', '审计日志', null,
+      { format, count: logs.length, filters }, '仅超级管理员可导出', ctx.req);
+    ctx.res.writeHead(200, {
+      'Content-Type': contentType, 'Content-Disposition': `attachment; filename="${fileName}"`,
+      'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store'
+    });
+    ctx.res.end(body);
   });
 
   router.add('PATCH', '/api/admin/settings/block-journal-effect', async (ctx) => {

@@ -84,6 +84,13 @@
     return keys.some((key) => perms.includes(key));
   }
 
+  function canManageUsers() {
+    if (!SN.adminServerMode) return false;
+    if (adminIsSuper()) return true;
+    const perms = (SN.adminUser && SN.adminUser.permissions) || [];
+    return perms.includes('users.read') && perms.includes('community.write');
+  }
+
   function pageAllowed(key) {
     if (!SN.adminServerMode) return true;
     if (key === 'dashboard') return true;
@@ -203,20 +210,116 @@
   }
 
   function renderUsers() {
-    const rows = admin.usersAdmin;
-    return `${pageHead(`<button class="btn btn--ghost btn--sm" data-export>${SN.icon('download')}导出</button>${adminIsSuper() ? `<button class="btn btn--sm" data-invite>${SN.icon('plus')}邀请管理员</button>` : ''}`)}
+    const rows = admin.usersAdmin || [];
+    const flags = (u) => {
+      const role = String(u.role || '');
+      return {
+        admin: !!(u.isAdmin || /管理员/.test(role)), editor: /编辑/.test(role),
+        author: /作者/.test(role), reader: /读者/.test(role)
+      };
+    };
+    const authorCount = rows.filter((u) => Number(u.works) > 0).length;
+    const adminCount = rows.filter((u) => flags(u).admin).length;
+    const restrictedCount = rows.filter((u) => u.status !== '正常').length;
+    const abnormalCount = rows.filter((u) => u.abnormal).length;
+    const identityCount = rows.reduce((n, u) => n + Number(u.identities || 0), 0);
+    const tabs = [
+      ['all', '全部用户', rows.length], ['authors', '作者', authorCount], ['admins', '管理员', adminCount],
+      ['restricted', '限流 / 封禁', restrictedCount], ['abnormal', '异常账号', abnormalCount]
+    ];
+    const canManage = canManageUsers();
+    const rowsHtml = rows.map((u) => {
+      const f = flags(u);
+      const search = [u.id, u.name, u.handle, u.email || '', u.phone || '', u.role || ''].join(' ').toLowerCase();
+      return `<tr data-user-row data-search="${SN.esc(search)}" data-is-admin="${f.admin ? '1' : '0'}" data-works="${Number(u.works) || 0}" data-status="${SN.esc(u.status || '')}" data-abnormal="${u.abnormal ? '1' : '0'}" data-role-admin="${f.admin ? '1' : '0'}" data-role-editor="${f.editor ? '1' : '0'}" data-role-author="${f.author ? '1' : '0'}" data-role-reader="${f.reader ? '1' : '0'}" data-joined="${SN.esc(String(u.joinedAt || '').slice(0, 10))}" data-last="${SN.esc(u.lastLoginAt || '')}">
+        <td><div class="row" style="gap:8px">${SN.avatar(u.name, 'c1', 'sm')}<span class="strong">${SN.esc(u.name)}</span>${u.abnormal ? '<span class="badge badge--gold">异常</span>' : ''}</div></td>
+        <td class="mono" style="font-size:9px">@${SN.esc(u.handle)}</td><td>${SN.esc(u.role)}</td><td class="num">${u.identities}</td><td class="num">${u.works}</td>
+        <td>${u.status === '正常' ? '<span class="status status--ok">正常</span>' : u.status === '封禁' ? '<span class="status status--danger">封禁</span>' : '<span class="status status--warn">限流</span>'}</td>
+        <td class="mono" style="font-size:9px;color:var(--ink-4)">${u.joined}</td><td class="mono" style="font-size:9px;color:var(--ink-4)">${u.last}</td>
+        <td class="actions"><button class="btn btn--quiet btn--sm" data-user="${SN.esc(u.id)}">详情</button>${canManage ? `<button class="btn btn--quiet btn--sm" data-sanction-user="${SN.esc(u.id)}">处置</button>` : ''}</td></tr>`;
+    }).join('');
+    return `${pageHead('')}
       <div class="kpi-grid" style="grid-template-columns:repeat(4,1fr);margin-bottom:12px">
-        ${kpi('注册用户', '12,846', '<b>+8.6%</b> 本月', 'users')}
-        ${kpi('作者', '2,317', '<b>+4.2%</b> 本月', 'edit')}
-        ${kpi('身份总数', '3,684', '<b>+6.1%</b> 本月', 'layers')}
-        ${kpi('限流 / 封禁', '23', '<b class="danger">+3</b> 本周', 'shield')}
+        ${kpi('注册用户', String(rows.length), '真实账号数据', 'users')}
+        ${kpi('作者', String(authorCount), '有已通过文章', 'edit')}
+        ${kpi('身份总数', String(identityCount), '含本尊与虚拟身份', 'layers')}
+        ${kpi('限流 / 封禁', String(restrictedCount), '当前限制状态', 'shield')}
       </div>
       <section class="a-card">
-        <div class="a-tabs"><button class="a-tab is-active">全部用户 <span class="n">12,846</span></button><button class="a-tab">作者 <span class="n">2,317</span></button><button class="a-tab">管理员 <span class="n">14</span></button><button class="a-tab">限流 / 封禁 <span class="n">23</span></button></div>
-        <div class="a-table-toolbar"><div class="left"><label class="a-search">${SN.icon('search')}<input placeholder="搜索昵称、用户名或邮箱…"></label><select class="a-select"><option>全部角色</option><option>管理员</option><option>编辑</option><option>作者</option><option>读者</option></select></div><div class="right"><span class="tiny muted">按最近活跃排序</span></div></div>
-        <div class="a-table table-wrap"><table class="table"><thead><tr><th>用户</th><th>用户名</th><th>角色</th><th class="num">身份</th><th class="num">作品</th><th>状态</th><th>加入</th><th>最近活跃</th><th class="actions">操作</th></tr></thead><tbody>${rows.map((u) => `<tr><td><div class="row" style="gap:8px">${SN.avatar(u.name, 'c1', 'sm')}<span class="strong">${SN.esc(u.name)}</span></div></td><td class="mono" style="font-size:9px">@${SN.esc(u.handle)}</td><td>${SN.esc(u.role)}</td><td class="num">${u.identities}</td><td class="num">${u.works}</td><td>${u.status === '正常' ? '<span class="status status--ok">正常</span>' : u.status === '封禁' ? '<span class="status status--danger">封禁</span>' : '<span class="status status--warn">限流</span>'}</td><td class="mono" style="font-size:9px;color:var(--ink-4)">${u.joined}</td><td class="mono" style="font-size:9px;color:var(--ink-4)">${u.last}</td><td class="actions"><button class="btn btn--quiet btn--sm" data-user="${u.id}">详情</button><button class="btn btn--quiet btn--sm" data-sanction-user="${u.id}">处置</button></td></tr>`).join('')}</tbody></table></div>
-        <div class="a-pagination"><span>共 12,846 位用户 · 每页 20 条</span><div class="pages"><button class="page-btn" disabled>‹</button><button class="page-btn is-current">1</button><button class="page-btn">2</button><button class="page-btn">3</button><button class="page-btn">›</button></div></div>
+        <div class="a-tabs">${tabs.map(([key, label, count]) => `<button class="a-tab ${key === 'all' ? 'is-active' : ''}" type="button" data-user-tab="${key}">${label} <span class="n">${count}</span></button>`).join('')}</div>
+        <div class="a-table-toolbar"><div class="left"><label class="a-search">${SN.icon('search')}<input id="user-search" placeholder="搜索昵称、用户名、邮箱、手机或用户 ID…"></label><select class="a-select" id="user-role-filter"><option value="all">全部角色</option><option value="admin">管理员</option><option value="editor">编辑</option><option value="author">作者</option><option value="reader">读者</option></select><select class="a-select" id="user-status-filter"><option value="all">全部状态</option><option value="正常">正常</option><option value="限流">限流</option><option value="封禁">封禁</option></select></div><div class="right"><span class="tiny muted">按账号加入时间排序</span></div></div>
+        <div class="audit-filter" style="border-top:1px solid var(--rule)"><span class="tiny muted">注册时间</span><input class="input" id="user-joined-from" type="date" style="height:30px;font-size:10px;max-width:140px"><span class="tiny muted">至</span><input class="input" id="user-joined-to" type="date" style="height:30px;font-size:10px;max-width:140px"><select class="a-select" id="user-last-filter"><option value="all">最近登录不限</option><option value="week">近 7 天</option><option value="month">近 30 天</option><option value="never">从未登录</option></select><button class="btn btn--quiet btn--sm" type="button" data-user-reset>重置筛选</button><span class="grow"></span><span class="tiny muted" id="user-visible-count">当前显示 ${rows.length} 位</span></div>
+        <div class="a-table table-wrap"><table class="table"><thead><tr><th>用户</th><th>用户名</th><th>角色</th><th class="num">身份</th><th class="num">作品</th><th>状态</th><th>加入</th><th>最近活跃</th><th class="actions">操作</th></tr></thead><tbody>${rowsHtml || '<tr><td colspan="9"><span class="tiny muted">暂无用户。</span></td></tr>'}</tbody></table></div>
+        <div class="a-pagination"><span>共 ${rows.length} 位用户 · 当前显示 <span id="user-visible-count-bottom">${rows.length}</span> 位</span></div>
       </section>`;
+  }
+
+  function applyUserFilters() {
+    const rows = SN.qsa('[data-user-row]');
+    if (!rows.length) return;
+    const activeTab = SN.qs('[data-user-tab].is-active');
+    const tab = activeTab ? activeTab.dataset.userTab : 'all';
+    const q = (document.getElementById('user-search') || {}).value || '';
+    const role = (document.getElementById('user-role-filter') || {}).value || 'all';
+    const status = (document.getElementById('user-status-filter') || {}).value || 'all';
+    const joinedFrom = (document.getElementById('user-joined-from') || {}).value || '';
+    const joinedTo = (document.getElementById('user-joined-to') || {}).value || '';
+    const lastFilter = (document.getElementById('user-last-filter') || {}).value || 'all';
+    const needle = q.trim().toLowerCase();
+    const now = Date.now();
+    let visible = 0;
+    rows.forEach((row) => {
+      let match = !needle || String(row.dataset.search || '').includes(needle);
+      if (match && tab === 'authors') match = Number(row.dataset.works || 0) > 0;
+      if (match && tab === 'admins') match = row.dataset.isAdmin === '1';
+      if (match && tab === 'restricted') match = row.dataset.status !== '正常';
+      if (match && tab === 'abnormal') match = row.dataset.abnormal === '1';
+      if (match && role !== 'all') match = row.dataset[role === 'admin' ? 'roleAdmin' : role === 'editor' ? 'roleEditor' : role === 'author' ? 'roleAuthor' : 'roleReader'] === '1';
+      if (match && status !== 'all') match = row.dataset.status === status;
+      if (match && joinedFrom) match = (row.dataset.joined || '') >= joinedFrom;
+      if (match && joinedTo) match = (row.dataset.joined || '') <= joinedTo;
+      if (match && lastFilter !== 'all') {
+        const last = row.dataset.last || '';
+        if (!last) match = lastFilter === 'never';
+        else if (lastFilter === 'never') match = false;
+        else {
+          const diff = now - new Date(last).getTime();
+          match = Number.isFinite(diff) && diff <= (lastFilter === 'week' ? 7 : 30) * 86400000;
+        }
+      }
+      row.hidden = !match;
+      if (match) visible++;
+    });
+    const count = document.getElementById('user-visible-count');
+    if (count) count.textContent = `当前显示 ${visible} 位`;
+    const bottom = document.getElementById('user-visible-count-bottom');
+    if (bottom) bottom.textContent = String(visible);
+  }
+
+  function initUsersPage() {
+    const search = document.getElementById('user-search');
+    if (!search) return;
+    const apply = () => applyUserFilters();
+    search.addEventListener('input', apply);
+    ['user-role-filter', 'user-status-filter', 'user-joined-from', 'user-joined-to', 'user-last-filter'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('change', apply);
+    });
+    SN.qsa('[data-user-tab]').forEach((b) => b.addEventListener('click', () => {
+      SN.qsa('[data-user-tab]').forEach((x) => x.classList.toggle('is-active', x === b));
+      apply();
+    }));
+    const reset = SN.qs('[data-user-reset]');
+    if (reset) reset.addEventListener('click', () => {
+      if (search) search.value = '';
+      ['user-role-filter', 'user-status-filter'].forEach((id) => { const el = document.getElementById(id); if (el) el.value = 'all'; });
+      ['user-joined-from', 'user-joined-to'].forEach((id) => { const el = document.getElementById(id); if (el) el.value = ''; });
+      const last = document.getElementById('user-last-filter');
+      if (last) last.value = 'all';
+      SN.qsa('[data-user-tab]').forEach((x) => x.classList.toggle('is-active', x.dataset.userTab === 'all'));
+      apply();
+    });
+    apply();
   }
 
   function renderBlockCommunityTab() {
@@ -585,8 +688,7 @@
     }));
     SN.qsa('[data-user]').forEach((b) => b.addEventListener('click', () => {
       const u = admin.usersAdmin.find((x) => x.id === b.dataset.user);
-      if (!u) return;
-      SN.openModal(`<h2>${SN.esc(u.name)}</h2><p class="m-sub">@${SN.esc(u.handle)} · ${SN.esc(u.role)}</p><dl class="data-list"><div class="data-row"><dt>身份数</dt><dd>${u.identities}</dd></div><div class="data-row"><dt>作品数</dt><dd>${u.works}</dd></div><div class="data-row"><dt>状态</dt><dd>${u.status}</dd></div><div class="data-row"><dt>加入时间</dt><dd>${u.joined}</dd></div><div class="data-row"><dt>最近活跃</dt><dd>${u.last}</dd></div></dl><div class="row" style="justify-content:flex-end;margin-top:18px"><button class="btn btn--ghost" data-close>关闭</button><button class="btn" data-sanction-user="${u.id}">处置该用户</button></div>`);
+      if (u) openUserDetail(u);
     }));
 
     // 消息公告：分类、新建、编辑、撤回、重新发送
@@ -771,6 +873,7 @@
       SN.qsa('.queue-item').forEach((it) => { it.style.display = !q || it.textContent.toLowerCase().includes(q) ? '' : 'none'; });
     });
     if (current === 'audit') initAuditPage();
+    if (current === 'users') initUsersPage();
   }
 
   function renderMessagesPage() {
@@ -897,6 +1000,121 @@
       document.getElementById('admin-content').innerHTML = renderCommunity();
       bindPage();
       SN.toast(`${item.id} 已处理：${label}${note ? '（已记录意见）' : ''}`);
+    });
+  }
+
+  function openUserDetail(user) {
+    const canManage = canManageUsers();
+    const isSelf = !!(SN.adminUser && SN.adminUser.userId === user.id);
+    const verified = (value, at) => value ? `${SN.esc(value)} ${at ? '<span class="status status--ok">已验证</span>' : '<span class="status">待验证</span>'}` : '<span class="tiny muted">未绑定</span>';
+    const abnormalNotice = user.abnormal && user.abnormalInfo
+      ? `<div class="notice" style="margin-top:14px"><b>异常账号标记</b><br>原因：${SN.esc(user.abnormalInfo.reason || '未填写')}<br>标记人：${SN.esc(user.abnormalInfo.by || '管理员')} · ${SN.esc(String(user.abnormalInfo.at || '').slice(0, 16).replace('T', ' '))}</div>`
+      : '';
+    SN.openModal(`<p class="eyebrow">USER ACCOUNT</p><h2 style="margin-top:8px">${SN.esc(user.name)}</h2><p class="m-sub">@${SN.esc(user.handle)} · ${SN.esc(user.role)}</p>
+      <dl class="data-list">
+        <div class="data-row"><dt>账号 ID</dt><dd class="mono" style="font-size:10px">${SN.esc(user.id)}</dd></div>
+        <div class="data-row"><dt>安全邮箱</dt><dd>${verified(user.email, user.emailVerifiedAt)}</dd></div>
+        <div class="data-row"><dt>安全手机</dt><dd>${verified(user.phone, user.phoneVerifiedAt)}</dd></div>
+        <div class="data-row"><dt>身份数</dt><dd>${user.identities}</dd></div>
+        <div class="data-row"><dt>作品数</dt><dd>${user.works}</dd></div>
+        <div class="data-row"><dt>状态</dt><dd>${SN.esc(user.status)}${user.abnormal ? ' <span class="badge badge--gold">异常账号</span>' : ''}</dd></div>
+        <div class="data-row"><dt>加入时间</dt><dd>${SN.esc(user.joined)}</dd></div>
+        <div class="data-row"><dt>最近活跃</dt><dd>${SN.esc(user.last)}</dd></div>
+        <div class="data-row"><dt>最近登录 IP</dt><dd class="mono" style="font-size:10px">${SN.esc(user.lastLoginIp || '—')}</dd></div>
+      </dl>
+      ${abnormalNotice}
+      <div class="row" style="justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:18px">
+        ${canManage ? `<button class="btn btn--ghost" type="button" data-edit-contact="${SN.esc(user.id)}">修改绑定</button>` : ''}
+        ${canManage && !isSelf ? `<button class="btn btn--ghost" type="button" data-force-logout="${SN.esc(user.id)}">强制下线</button>` : ''}
+        ${canManage && !isSelf ? `<button class="btn btn--ghost" type="button" data-toggle-abnormal="${SN.esc(user.id)}">${user.abnormal ? '取消异常标记' : '标记异常账号'}</button>` : ''}
+        ${canManage ? `<button class="btn" type="button" data-sanction-user="${SN.esc(user.id)}">处置该用户</button>` : ''}
+        <button class="btn btn--ghost" type="button" data-close>关闭</button>
+      </div>`);
+    const contactBtn = SN.qs('[data-edit-contact]');
+    if (contactBtn) contactBtn.addEventListener('click', () => openUserContactModal(user));
+    const logoutBtn = SN.qs('[data-force-logout]');
+    if (logoutBtn) logoutBtn.addEventListener('click', () => openForceLogoutModal(user));
+    const abnormalBtn = SN.qs('[data-toggle-abnormal]');
+    if (abnormalBtn) abnormalBtn.addEventListener('click', () => openUserAbnormalModal(user));
+  }
+
+  function openForceLogoutModal(user) {
+    if (!SN.adminServerMode) { SN.toast('强制下线需要连接后端'); return; }
+    SN.openModal(`<p class="eyebrow">SESSION CONTROL</p><h2>强制下线 ${SN.esc(user.name)}？</h2><p class="m-sub">这会立即终止该账号在所有设备上的登录会话${user.isAdmin ? '，包括其管理员后台会话' : ''}。该用户需要重新登录。</p><div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn btn--accent" type="button" data-confirm-force-logout>确认强制下线</button></div>`);
+    const btn = SN.qs('[data-confirm-force-logout]');
+    if (!btn) return;
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      try {
+        const res = await SN.adminApi.post('/api/admin/users/' + encodeURIComponent(user.id) + '/force-logout', {});
+        SN.closeModal();
+        SN.toast(`已强制下线：用户会话 ${res.userSessions || 0} 个，管理会话 ${res.adminSessions || 0} 个`);
+      } catch (error) {
+        btn.disabled = false;
+        SN.toast(error.message || '强制下线失败');
+      }
+    });
+  }
+
+  function openUserContactModal(user) {
+    if (!SN.adminServerMode) { SN.toast('修改绑定信息需要连接后端'); return; }
+    SN.openModal(`<p class="eyebrow">ACCOUNT CONTACT</p><h2>修改 ${SN.esc(user.name)} 的绑定信息</h2><p class="m-sub">安全邮箱或手机号至少保留一项；修改后的字段会重置验证状态，需要重新验证。</p>
+      <form class="auth-form" data-user-contact-form>
+        <div class="form-grid">
+          <div class="field"><label>安全邮箱</label><input class="input" name="email" type="email" value="${SN.esc(user.email || '')}" placeholder="可选"></div>
+          <div class="field"><label>安全手机</label><input class="input" name="phone" value="${SN.esc(user.phone || '')}" placeholder="可选"></div>
+        </div>
+        <div class="field"><label>修改原因 <span class="tiny muted">必填，会写入审计日志</span></label><input class="input" name="reason" maxlength="300" placeholder="例如：用户申请更换安全邮箱" required></div>
+        <div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn btn--accent" type="submit">保存绑定信息</button></div>
+      </form>`);
+    const form = SN.qs('[data-user-contact-form]');
+    if (!form) return;
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = (form.querySelector('[name="email"]').value || '').trim();
+      const phone = (form.querySelector('[name="phone"]').value || '').trim();
+      const reason = (form.querySelector('[name="reason"]').value || '').trim();
+      if (!email && !phone) { SN.toast('至少保留一个安全邮箱或手机号'); return; }
+      if (reason.length < 2) { SN.toast('请填写修改原因'); return; }
+      const btn = form.querySelector('button[type="submit"]');
+      btn.disabled = true;
+      try {
+        await SN.adminApi.patch('/api/admin/users/' + encodeURIComponent(user.id) + '/contact', { email, phone, reason });
+        SN.closeModal();
+        SN.toast('用户绑定信息已更新');
+        setTimeout(() => location.reload(), 350);
+      } catch (error) {
+        btn.disabled = false;
+        SN.toast(error.message || '保存失败');
+      }
+    });
+  }
+
+  function openUserAbnormalModal(user) {
+    if (!SN.adminServerMode) { SN.toast('异常标记需要连接后端'); return; }
+    const next = !user.abnormal;
+    SN.openModal(`<p class="eyebrow">ACCOUNT WATCH</p><h2>${next ? '标记异常账号' : '取消异常标记'}：${SN.esc(user.name)}</h2><p class="m-sub">${next ? '异常标记用于提醒管理员关注该账号，不会自动封禁或影响登录。' : '该账号当前的异常标记将被取消，历史审计记录会保留。'}</p>
+      <form class="auth-form" data-user-abnormal-form>
+        <div class="field"><label>${next ? '异常原因 <span class="tiny muted">必填</span>' : '取消原因 <span class="tiny muted">可选</span>'}</label><textarea class="textarea" name="reason" style="min-height:74px" placeholder="${next ? '例如：异常登录与批量操作' : '可填写取消原因'}" ${next ? 'required' : ''}></textarea></div>
+        <div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn ${next ? 'btn--accent' : ''}" type="submit">${next ? '确认标记' : '取消异常标记'}</button></div>
+      </form>`);
+    const form = SN.qs('[data-user-abnormal-form]');
+    if (!form) return;
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const reason = (form.querySelector('[name="reason"]').value || '').trim();
+      if (next && reason.length < 2) { SN.toast('请填写异常原因'); return; }
+      const btn = form.querySelector('button[type="submit"]');
+      btn.disabled = true;
+      try {
+        await SN.adminApi.post('/api/admin/users/' + encodeURIComponent(user.id) + '/abnormal', { abnormal: next, reason });
+        SN.closeModal();
+        SN.toast(next ? '已标记异常账号' : '已取消异常标记');
+        setTimeout(() => location.reload(), 350);
+      } catch (error) {
+        btn.disabled = false;
+        SN.toast(error.message || '操作失败');
+      }
     });
   }
 

@@ -47,6 +47,7 @@ node server/index.js
 - 联合投稿：`POST /api/articles/:id/coauthors`（文章作者邀请身份；自己的其他身份自动接受，其他用户收到站内邀请）；`GET /api/me/coauthor-invitations`（待处理邀请与已接受的联合投稿）；`POST /api/me/coauthor-invitations/:articleId/:identityId/accept|decline`；邀请 7 天过期后自动清理并通知邀请人
 - 拉黑关系：管理员 bootstrap 返回 `blockRelations`、异常标记与 `blockJournalEffect`；`PATCH /api/admin/settings/block-journal-effect` 可切换 `fold`（折叠）与 `notice`（仅提示）；前台拉黑后会在评论、关注、私信、论战和联合投稿接口上执行双向拦截
 - 审计日志：`GET /api/admin/audit`（筛选 / 分类 / 级别 / 日期 / 分页）；`GET /api/admin/audit/export?format=csv|json`（仅超级管理员；可带同样的筛选条件，导出 CSV / JSON 并写入审计日志）
+- 用户管理：`POST /api/admin/users/:id/force-logout`（删除用户会话与关联管理员会话）、`PATCH /api/admin/users/:id/contact`（修改安全邮箱 / 手机并记录原因）、`POST /api/admin/users/:id/abnormal`（标记 / 取消异常账号）；均需要 `users.read` 与 `community.write` 权限并写入审计日志
 - `POST /api/articles/:id/react` 点赞/点踩（一人一票，切换计票，按公式重算评分与阈值通知）
 - `POST /api/articles/:id/favorite` 收藏切换
 - 评论：`GET/POST /api/articles/:id/comments`、`POST /api/posts/:id/comments`、`POST /api/comments/:id/react`、`POST /api/comments/:id/report`

@@ -365,13 +365,21 @@ function adminBootstrap(admin) {
       abstract: a.abstract, status: '待审核'
     };
   });
-  const users = db.prepare(`SELECT u.*, (SELECT COUNT(*) FROM identities i WHERE i.owner_id=u.id AND i.deleted_at IS NULL) AS identity_count
-    FROM users u WHERE u.deleted_at IS NULL ORDER BY u.joined_at ASC`).all().map((u) => ({
+  const users = db.prepare(`SELECT u.*, (SELECT COUNT(*) FROM identities i WHERE i.owner_id=u.id AND i.deleted_at IS NULL) AS identity_count,
+      (SELECT COUNT(*) FROM admins ad WHERE ad.user_id=u.id) AS admin_count
+    FROM users u WHERE u.deleted_at IS NULL ORDER BY u.joined_at ASC`).all().map((u) => {
+    const settings = parseJson(u.settings_json, {});
+    const abnormalInfo = settings.abnormal && settings.abnormal.active ? settings.abnormal : null;
+    return {
       id: u.id, name: u.nickname, handle: u.handle, role: u.role_label || '作者', identities: u.identity_count,
       works: Number(u.works_base || 0) + db.prepare(`SELECT COUNT(*) AS n FROM article_authors aa JOIN identities i ON i.id=aa.identity_id JOIN articles a ON a.id=aa.article_id AND a.deleted_at IS NULL WHERE i.owner_id=? AND aa.status='accepted'`).get(u.id).n,
       status: u.status === 'muted' ? '限流' : u.status === 'banned' ? '封禁' : '正常',
-      joined: fmtDate(u.joined_at), last: u.last_login_at ? fmtDateTime(u.last_login_at) : '—', email: u.email, phone: u.phone
-    }));
+      joined: fmtDate(u.joined_at), last: u.last_login_at ? fmtDateTime(u.last_login_at) : '—',
+      email: u.email, phone: u.phone, joinedAt: u.joined_at, lastLoginAt: u.last_login_at || null,
+      lastLoginIp: u.last_login_ip || '', emailVerifiedAt: u.email_verified_at || null, phoneVerifiedAt: u.phone_verified_at || null,
+      isAdmin: Number(u.admin_count) > 0, abnormal: !!abnormalInfo, abnormalInfo
+    };
+  });
   const reports = db.prepare('SELECT * FROM reports ORDER BY created_at DESC').all().map((r) => ({
     id: r.id, target: r.target_label_snapshot || r.target_id, targetId: r.target_id, targetType: r.target_type,
     targetUserId: moderation.getTargetUserId(r.target_type, r.target_id),
@@ -761,6 +769,74 @@ function register(router) {
         { status: action === 'accept' ? 'accepted' : 'dismissed', resolution, restored }, note, ctx.req);
     });
     return sendJson(ctx.res, 200, { ok: true, status: action === 'accept' ? 'accepted' : 'dismissed', action, resolution, restored });
+  });
+
+  router.add('POST', '/api/admin/users/:id/force-logout', async (ctx) => {
+    const admin = requireAdmin(ctx.req);
+    requirePermission(admin, 'users.read');
+    requirePermission(admin, 'community.write');
+    const target = db.prepare('SELECT * FROM users WHERE id=? AND deleted_at IS NULL').get(ctx.params.id);
+    if (!target) throw new AppError(404, 'user_not_found', '用户不存在');
+    if (ctx.params.id === admin.user_id) throw new AppError(422, 'cannot_logout_self', '不能强制下线当前登录账号所属用户');
+    const body = await readJsonBody(ctx.req);
+    const reason = optionalString(body.reason, '操作原因', 300);
+    const userSessions = db.prepare('DELETE FROM user_sessions WHERE user_id=?').run(target.id).changes;
+    let adminSessions = 0;
+    for (const row of db.prepare('SELECT id FROM admins WHERE user_id=?').all(target.id)) {
+      adminSessions += db.prepare('DELETE FROM admin_sessions WHERE admin_id=?').run(row.id).changes;
+    }
+    addAudit(admin, '强制用户下线', 'user', target.id, target.nickname, null, { userSessions, adminSessions }, reason || '管理员强制下线', ctx.req);
+    notify(target.id, '系统', '账号已被管理员强制下线', '管理员已终止你当前的所有登录会话，请重新登录。', 'settings.html#security');
+    return sendJson(ctx.res, 200, { ok: true, userSessions, adminSessions });
+  });
+
+  router.add('PATCH', '/api/admin/users/:id/contact', async (ctx) => {
+    const admin = requireAdmin(ctx.req);
+    requirePermission(admin, 'users.read');
+    requirePermission(admin, 'community.write');
+    const target = db.prepare('SELECT * FROM users WHERE id=? AND deleted_at IS NULL').get(ctx.params.id);
+    if (!target) throw new AppError(404, 'user_not_found', '用户不存在');
+    const body = await readJsonBody(ctx.req);
+    const email = optionalString(body.email, '安全邮箱', 120).toLowerCase() || null;
+    const phone = optionalString(body.phone, '安全手机', 32) || null;
+    const reason = requireString(body.reason, '修改原因', 2, 300);
+    if (!email && !phone) throw new AppError(422, 'contact_required', '至少保留一个安全邮箱或手机号');
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new AppError(422, 'invalid_email', '邮箱格式不正确');
+    if (phone && !/^[0-9+\-() ]{5,32}$/.test(phone)) throw new AppError(422, 'invalid_phone', '手机号格式不正确');
+    if (email && db.prepare('SELECT 1 FROM users WHERE lower(email)=lower(?) AND id<>?').get(email, target.id)) throw new AppError(409, 'field_taken', '邮箱已被其他账号使用');
+    if (phone && db.prepare('SELECT 1 FROM users WHERE phone=? AND id<>?').get(phone, target.id)) throw new AppError(409, 'field_taken', '手机号已被其他账号使用');
+    if ((target.email || null) === email && (target.phone || null) === phone) throw new AppError(422, 'no_change', '绑定信息没有变化');
+    const emailChanged = (target.email || null) !== email;
+    const phoneChanged = (target.phone || null) !== phone;
+    const now = nowIso();
+    db.prepare(`UPDATE users SET email=?, phone=?, email_verified_at=?, phone_verified_at=?, updated_at=? WHERE id=?`).run(
+      email, phone, emailChanged ? null : target.email_verified_at, phoneChanged ? null : target.phone_verified_at, now, target.id
+    );
+    addAudit(admin, '修改用户绑定邮箱/手机', 'user', target.id, target.nickname,
+      { email: target.email || null, phone: target.phone || null }, { email, phone }, reason, ctx.req);
+    notify(target.id, '系统', '账号绑定信息已由管理员修改', '管理员更新了你的安全邮箱或手机号；新绑定信息需重新验证后才能用于账号恢复。', 'settings.html#security');
+    return sendJson(ctx.res, 200, { ok: true, user: { id: target.id, email, phone, emailVerifiedAt: emailChanged ? null : target.email_verified_at, phoneVerifiedAt: phoneChanged ? null : target.phone_verified_at } });
+  });
+
+  router.add('POST', '/api/admin/users/:id/abnormal', async (ctx) => {
+    const admin = requireAdmin(ctx.req);
+    requirePermission(admin, 'users.read');
+    requirePermission(admin, 'community.write');
+    const target = db.prepare('SELECT * FROM users WHERE id=? AND deleted_at IS NULL').get(ctx.params.id);
+    if (!target) throw new AppError(404, 'user_not_found', '用户不存在');
+    if (target.id === admin.user_id) throw new AppError(422, 'cannot_flag_self', '不能标记当前登录账号所属用户');
+    const body = await readJsonBody(ctx.req);
+    const abnormal = body.abnormal === true || body.abnormal === 'true' || body.abnormal === 1 || body.abnormal === '1';
+    const reason = abnormal ? requireString(body.reason, '异常标记原因', 2, 300) : optionalString(body.reason, '操作原因', 300);
+    const settings = parseJson(target.settings_json, {});
+    const previous = settings.abnormal && settings.abnormal.active ? settings.abnormal : null;
+    settings.abnormal = { active: abnormal, reason: abnormal ? reason : '', byAdminId: admin.id, by: admin.display_name, at: nowIso() };
+    db.prepare('UPDATE users SET settings_json=?, updated_at=? WHERE id=?').run(JSON.stringify(settings), nowIso(), target.id);
+    addAudit(admin, abnormal ? '标记异常账号' : '取消异常账号标记', 'user', target.id, target.nickname,
+      { abnormal: previous }, { abnormal: settings.abnormal }, reason || '管理员操作', ctx.req);
+    notify(target.id, '系统', abnormal ? '账号已被标记为异常' : '异常账号标记已取消',
+      abnormal ? `管理员将你的账号标记为异常，原因：${reason}` : '管理员已取消你账号上的异常标记。', 'settings.html');
+    return sendJson(ctx.res, 200, { ok: true, abnormal: settings.abnormal });
   });
 
   router.add('POST', '/api/admin/users/:id/sanctions', async (ctx) => {

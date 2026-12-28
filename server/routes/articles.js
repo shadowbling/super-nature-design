@@ -5,7 +5,7 @@ const { db, nowIso, randomId, articleNumber, transaction } = require('../db');
 const {
   AppError, requireString, optionalString, optionalUrl, sendJson, readJsonBody, clampInt, assertEnum
 } = require('../http');
-const { requireUser, currentUser } = require('../auth');
+const { requireUser, requireWriter, currentUser } = require('../auth');
 const { buildSnapshot, currentRule, qualityFor, fmtDate, parseJson } = require('../domain');
 const { ZONES } = require('../domain');
 
@@ -177,7 +177,7 @@ function register(router) {
   });
 
   router.add('POST', '/api/articles', async (ctx) => {
-    const user = requireUser(ctx.req);
+    const user = requireWriter(ctx.req);
     const body = await readJsonBody(ctx.req);
     const title = requireString(body.title, '标题', 4, 120);
     const subtitle = optionalString(body.subtitle, '副标题', 200);
@@ -273,7 +273,7 @@ function register(router) {
   });
 
   router.add('PATCH', '/api/articles/:id', async (ctx) => {
-    const user = requireUser(ctx.req);
+    const user = requireWriter(ctx.req);
     const row = db.prepare('SELECT * FROM articles WHERE id=? AND deleted_at IS NULL').get(ctx.params.id);
     if (!row) throw new AppError(404, 'article_not_found', '文章不存在');
     if (!isArticleOwner(user.id, row.id)) throw new AppError(403, 'forbidden', '只有作者可以修改本文');
@@ -389,6 +389,22 @@ function register(router) {
     if (existing) db.prepare('DELETE FROM favorites WHERE user_id=? AND article_id=?').run(user.id, row.id);
     else db.prepare('INSERT INTO favorites(user_id, article_id, folder_id, created_at) VALUES(?,?,NULL,?)').run(user.id, row.id, nowIso());
     return sendJson(ctx.res, 200, { saved: !existing });
+  });
+
+  router.add('GET', '/api/history', async (ctx) => {
+    const user = requireUser(ctx.req);
+    const items = db.prepare(`SELECT h.article_id AS articleId, h.last_viewed_at AS lastViewedAt, h.view_count AS viewCount
+        FROM read_history h JOIN articles a ON a.id=h.article_id
+        JOIN identities i ON i.id=a.author_identity_id
+        WHERE h.user_id=? AND a.deleted_at IS NULL AND (a.status='published' OR i.owner_id=?)
+        ORDER BY h.last_viewed_at DESC LIMIT 100`).all(user.id, user.id);
+    return sendJson(ctx.res, 200, { items, total: items.length });
+  });
+
+  router.add('DELETE', '/api/history', async (ctx) => {
+    const user = requireUser(ctx.req);
+    const result = db.prepare('DELETE FROM read_history WHERE user_id=?').run(user.id);
+    return sendJson(ctx.res, 200, { ok: true, removed: Number(result.changes || 0) });
   });
 
   // 404 for unsupported methods on the article collection is handled in the server router.

@@ -37,6 +37,7 @@ node server/index.js
 - `POST /api/me/identities`、`PATCH /api/identities/:id`、`DELETE /api/identities/:id`
 - `POST /api/users/:id/follow` / `DELETE`、`POST /api/users/:id/block` / `DELETE`
 - `GET /api/users/:id`、`GET /api/identities/:id`、跟随/关注列表
+- `GET /api/history` / `DELETE /api/history` 浏览历史读取与清空（文章详情页会记录视图）
 - `GET /api/articles`（关键词、分区、题材、作者、编号、身份类型、评分、季刊、时间、排序、分页）
 - `GET /api/articles/:idOrNo`（阅读量、个人浏览记录、评论）
 - `POST /api/articles` 投稿（自动生成 `SN-分区-日期-NNNN` 编号；文件上传后抽取 DOCX 文本）；`PATCH /api/articles/:id` 重新送审；`DELETE /api/articles/:id` 作者撤回
@@ -46,9 +47,13 @@ node server/index.js
 - 频道：`GET/POST /api/posts`、`GET /api/posts/:id`、`POST /api/posts/:id/like`
 - 季刊：`GET /api/journals`、`GET /api/journals/current`、`GET /api/journals/:id`、`POST /api/journals/:id/submissions`
 - 消息：`GET /api/notifications`、`POST /api/notifications/:id/read`、`POST /api/notifications/read-all`、`GET /api/conversations`、`POST /api/conversations/:userId/messages`、`POST /api/conversations/:id/read`
-- 举报：`POST /api/reports`
+- 举报与申诉：`POST /api/reports`、`POST /api/appeals`（账号申诉自动关联最近生效处罚）
 - 文件：`POST /api/files`（Base64 JSON，≤25 MB，支持 PDF/DOCX/JPG/PNG/TXT/MD）；`GET /api/files/:id/raw`
-- 管理员：`POST /api/admin/auth/login`、`POST /api/admin/auth/logout`、`GET /api/admin/auth/me`、`GET /api/admin/bootstrap`、`POST /api/admin/articles/:id/review`（通过 / 打回 / A 区降区）
+- 管理员登录与引导：`POST /api/admin/auth/login`、`POST /api/admin/auth/logout`、`GET /api/admin/auth/me`、`GET /api/admin/bootstrap`
+- 管理员内容：`POST /api/admin/articles/:id/review`（通过 / 打回 / A 区降区）
+- 管理员社区处置：`POST /api/admin/reports/:id/resolve`（关闭 / 删除 / 隐藏 / 警告 / 禁言 / 转交）、`POST /api/admin/appeals/:id/resolve`（维持 / 撤销处罚并恢复内容 / 转交）、`POST /api/admin/users/:id/sanctions`、`POST /api/admin/sanctions/:id/revoke`
+- 管理员评分与权限：`POST /api/admin/rules`（发布新规则版本并立即重算文章状态）、`POST /api/admin/admins`（新建或调整管理员角色，新账号返回随机初始密码）
+- 管理员消息：`POST /api/admin/announcements`、`PATCH /api/admin/announcements/:id`、`POST /api/admin/announcements/:id/withdraw`、`POST /api/admin/announcements/:id/publish`（发布时投递到全部活跃用户的消息中心）
 
 ## 数据库
 
@@ -63,7 +68,7 @@ node server/index.js
 
 关键约束：一人对一篇文章只有一条 reaction；收藏/关注/拉黑复合主键；文章编号唯一；`journal_articles.article_id` 唯一；身份使用 `author_identity_id` 外键而不是复制作者名字；删除采用 `deleted_at` 软删除。
 
-> 当前稿件显示、评分和文章编号以数据库为准。原型阶段导入的浏览/赞踩数字作为历史基数保留。管理员其他模块（用户处置、举报工单、季刊编辑、公告、规则版本等）的表结构已建好，后续接口和界面继续接入。
+> 当前稿件显示、评分和文章编号以数据库为准。原型阶段导入的浏览/赞踩数字作为历史基数保留。用户处置（警告 / 限流 / 封禁 / 身份冻结）、举报与申诉复核、公告消息投递、评分规则版本、管理员角色调整、浏览历史和用户申诉接口均已接入；季刊编辑端（新建期目 / 审稿 / 收录）与管理员账号停用/角色权限定义等仍在继续接入。
 
 ## 管理员账号
 

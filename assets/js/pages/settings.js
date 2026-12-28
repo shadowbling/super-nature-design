@@ -1,6 +1,46 @@
 (function () {
   const SN = window.SN;
 
+  function openAppealModal() {
+    if (!SN.apiMode) { SN.toast('提交申诉需要连接后端'); return; }
+    const me = SN.auth.user();
+    if (!me) { SN.openLogin('login'); return; }
+    SN.openModal(`<p class="eyebrow">APPEAL</p><h2 style="margin-top:8px">提交申诉</h2><p class="m-sub">对审核、评分或社区处置有异议时，可以在这里提交材料；复核结果会通过站内信通知。</p>
+      <form class="auth-form" data-appeal-form>
+        <div class="form-grid">
+          <div class="field"><label>申诉对象类型</label><select class="select" id="appeal-target-type"><option value="user">账号 / 处罚</option><option value="article">文章</option><option value="comment">评论</option><option value="post">频道帖子</option></select></div>
+          <div class="field"><label>对象 ID</label><input class="input" id="appeal-target-id" value="${SN.esc(me.id)}" placeholder="账号申诉可留空；文章/评论/帖子请填 ID"></div>
+        </div>
+        <div class="field"><label>处罚编号（可选）</label><input class="input" id="appeal-sanction-id" placeholder="账号申诉会自动关联最近一次生效处罚"></div>
+        <div class="field"><label>申诉理由</label><textarea class="textarea" id="appeal-reason" style="min-height:100px" placeholder="请说明你认为哪项处理有误，以及希望复核的内容。" required></textarea></div>
+        <div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn btn--accent" type="submit">提交申诉</button></div>
+      </form>`);
+    const form = SN.qs('[data-appeal-form]');
+    if (!form) return;
+    const typeSelect = document.getElementById('appeal-target-type');
+    const idInput = document.getElementById('appeal-target-id');
+    typeSelect.addEventListener('change', () => { idInput.value = typeSelect.value === 'user' ? me.id : ''; });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const targetType = typeSelect.value;
+      const targetId = (idInput.value || '').trim() || (targetType === 'user' ? me.id : '');
+      const reason = (document.getElementById('appeal-reason').value || '').trim();
+      const sanctionId = (document.getElementById('appeal-sanction-id').value || '').trim();
+      if (!targetId) { SN.toast('请填写申诉对象 ID'); return; }
+      if (reason.length < 8) { SN.toast('申诉理由至少需要 8 个字'); return; }
+      const btn = form.querySelector('button[type="submit"]');
+      btn.disabled = true;
+      try {
+        const res = await SN.api.post('/api/appeals', { targetType, targetId, sanctionId: sanctionId || null, reason });
+        SN.closeModal();
+        SN.toast('申诉已提交：' + (res.appealId || '已进入复核队列'));
+      } catch (error) {
+        btn.disabled = false;
+        SN.toast(error.message || '申诉提交失败');
+      }
+    });
+  }
+
   window.SN_PAGE = function () {
     if (!SN.auth.isLoggedIn()) { document.getElementById('main').innerHTML = SN.auth.gate('登录后修改设置', '该页面包含账号相关内容，登录后即可查看和操作。'); return; }
     const me = SN.auth.user();
@@ -74,7 +114,7 @@
 
           <section class="settings-section" id="data">
             <h2>数据与账号</h2><p class="sub">导出、申诉或注销。</p>
-            <div class="data-list"><div class="data-row"><dt>导出数据</dt><dd>导出你的文章、评论、身份与收藏记录（JSON / Markdown）。<a class="text-link" href="#">申请导出</a></dd></div><div class="data-row"><dt>申诉</dt><dd>对审核、评分或社区处置有异议。<a class="text-link" href="#">提交申诉</a></dd></div><div class="data-row"><dt>注销账号</dt><dd>注销后文章保留但作者显示为“已注销”；此操作不可撤销。<a class="text-link" href="#" style="color:var(--accent)">申请注销</a></dd></div></div>
+            <div class="data-list"><div class="data-row"><dt>导出数据</dt><dd>导出你的文章、评论、身份与收藏记录（JSON / Markdown）。<a class="text-link" href="#">申请导出</a></dd></div><div class="data-row"><dt>申诉</dt><dd>对审核、评分或社区处置有异议。<button class="text-link" type="button" data-open-appeal style="border:0;background:none;padding:0;cursor:pointer">提交申诉</button></dd></div><div class="data-row"><dt>注销账号</dt><dd>注销后文章保留但作者显示为“已注销”；此操作不可撤销。<a class="text-link" href="#" style="color:var(--accent)">申请注销</a></dd></div></div>
           </section>
 
           <div class="row" style="justify-content:flex-end;gap:8px;padding-top:6px"><button class="btn btn--ghost" data-reset>取消</button><button class="btn btn--accent" data-save>保存设置</button></div>
@@ -105,6 +145,7 @@
       } catch (error) { SN.toast(error.message || '密码修改失败'); }
       finally { b.disabled = false; }
     }));
+    SN.qsa('[data-open-appeal]').forEach((b) => b.addEventListener('click', openAppealModal));
     SN.qsa('[data-save]').forEach((b) => b.addEventListener('click', async () => {
       if (!SN.apiMode) { SN.toast('设置已保存（演示）'); return; }
       const nickname = (document.getElementById('set-nickname')?.value || '').trim();

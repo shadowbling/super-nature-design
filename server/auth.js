@@ -3,6 +3,7 @@
 const crypto = require('node:crypto');
 const { db, nowIso } = require('./db');
 const { AppError, parseCookies, serializeCookie, isSecure, clientIp, userAgent, hashToken } = require('./http');
+const { expireSanctionsForUser } = require('./moderation');
 
 const USER_COOKIE = 'sn_sid';
 const ADMIN_COOKIE = 'sn_admin_sid';
@@ -95,7 +96,12 @@ function currentUser(req) {
     try { db.prepare('DELETE FROM user_sessions WHERE token_hash=?').run(hash); } catch {}
     return null;
   }
-  if (row.deleted_at) return null;
+  if (row.status === 'muted' || row.status === 'banned') {
+    expireSanctionsForUser(row.id);
+    const fresh = db.prepare('SELECT status, deleted_at FROM users WHERE id=?').get(row.id);
+    if (fresh) row.status = fresh.status;
+  }
+  if (row.deleted_at || row.status === 'banned') return null;
   return row;
 }
 
@@ -118,6 +124,14 @@ function currentAdmin(req) {
 function requireUser(req) {
   const user = currentUser(req);
   if (!user) throw new AppError(401, 'unauthorized', '请先登录');
+  return user;
+}
+
+function requireWriter(req) {
+  const user = requireUser(req);
+  if (user.status === 'muted') {
+    throw new AppError(403, 'account_muted', '当前账号处于限流状态，暂时不能发布内容');
+  }
   return user;
 }
 
@@ -161,7 +175,7 @@ module.exports = {
   hashPassword, verifyPassword,
   startUserSession, clearUserSession,
   startAdminSession, clearAdminSession,
-  currentUser, currentAdmin, requireUser, requireAdmin,
+  currentUser, currentAdmin, requireUser, requireWriter, requireAdmin, expireSanctionsForUser,
   adminPermissions, requirePermission,
   recordUserLogin, recordAdminLogin,
   cleanupExpiredSessions, sessionToken, hashToken

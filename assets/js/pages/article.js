@@ -266,5 +266,15 @@
     if (form) form.addEventListener('submit', (e) => { e.preventDefault(); SN.closeModal(); SN.toast('举报已提交，工单号 R-20261213-08'); });
   }
 
-  window.SN_PAGE = render;
+  let historyRecorded = false;
+  function recordHistory() {
+    if (historyRecorded || !SN.apiMode || guest || !SN.auth.isLoggedIn()) return;
+    historyRecorded = true;
+    SN.api.get('/api/articles/' + encodeURIComponent(article.id)).catch(() => { historyRecorded = false; });
+  }
+
+  window.SN_PAGE = function () {
+    render();
+    recordHistory();
+  };
 })();

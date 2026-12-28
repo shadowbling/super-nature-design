@@ -1,10 +1,10 @@
-'use strict';
+﻿'use strict';
 
 const { db, nowIso, randomId, transaction } = require('../db');
 const {
   AppError, requireString, optionalString, sendJson, readJsonBody
 } = require('../http');
-const { requireUser, currentUser } = require('../auth');
+const { requireUser, requireWriter, currentUser } = require('../auth');
 const { buildSnapshot } = require('../domain');
 
 function ownIdentityForComment(userId, identityId) {
@@ -40,7 +40,7 @@ function register(router) {
   });
 
   router.add('POST', '/api/articles/:id/comments', async (ctx) => {
-    const user = requireUser(ctx.req);
+    const user = requireWriter(ctx.req);
     const body = await readJsonBody(ctx.req);
     const content = requireString(body.content ?? body.text, '评论内容', 1, 2000);
     const article = db.prepare('SELECT * FROM articles WHERE id=? AND deleted_at IS NULL').get(ctx.params.id);
@@ -78,7 +78,7 @@ function register(router) {
   });
 
   router.add('POST', '/api/posts/:id/comments', async (ctx) => {
-    const user = requireUser(ctx.req);
+    const user = requireWriter(ctx.req);
     const body = await readJsonBody(ctx.req);
     const content = requireString(body.content ?? body.text, '评论内容', 1, 2000);
     const post = db.prepare("SELECT * FROM posts WHERE id=? AND deleted_at IS NULL").get(ctx.params.id);

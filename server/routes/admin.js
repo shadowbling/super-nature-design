@@ -1,10 +1,16 @@
 'use strict';
 
+const crypto = require('node:crypto');
 const { db, nowIso, randomId, transaction } = require('../db');
 const { AppError, sendJson, readJsonBody, optionalString, requireString } = require('../http');
-const { requireAdmin, requirePermission, adminPermissions } = require('../auth');
+const { requireAdmin, requirePermission, adminPermissions, hashPassword } = require('../auth');
 const { buildSnapshot, currentRule, qualityFor, fmtDate, fmtDateTime, relativeTime, parseJson, articleUiStatus } = require('../domain');
 const { adminJson } = require('./auth');
+const moderation = require('../moderation');
+
+function requireSuper(admin) {
+  if (admin.role_id !== 'role_super') throw new AppError(403, 'forbidden', '仅超级管理员可以执行此操作');
+}
 
 function addAudit(admin, action, targetType, targetId, targetLabel, before, after, basis, req) {
   db.prepare(`INSERT INTO audit_logs(actor_type, actor_id, actor_name, actor_role, action, target_type, target_id, target_label,
@@ -19,6 +25,96 @@ function notify(userId, kind, title, body, link) {
   db.prepare(`INSERT INTO notifications(id, user_id, kind, title, body, link, from_label, severity, created_at)
     VALUES(?,?,?,?,?,?,?,?,?)`).run(randomId('n_', 8), userId, kind, title, body, link || null, '编辑部', 'info', nowIso());
 }
+
+const REPORT_ACTIONS = {
+  dismiss: '忽略并关闭工单', delete: '删除内容', hide: '隐藏内容', warn: '警告作者',
+  mute_1d: '禁言 1 天', mute_7d: '禁言 7 天', mute_permanent: '永久禁言', assign: '转交内容编辑'
+};
+const APPEAL_ACTIONS = { uphold: '维持原判', accept: '撤销处罚并恢复内容', assign: '转交内容编辑' };
+
+function moderationCall(fn) {
+  try { return fn(); } catch (error) {
+    if (error.statusCode) throw new AppError(error.statusCode, 'moderation_error', error.message);
+    throw error;
+  }
+}
+function notifySanction(userId, sanction, reason) {
+  if (!userId) return;
+  if (sanction.type === 'warn') {
+    notify(userId, '社区', '你收到一次社区警告', reason || sanction.reason || '请遵守社区规则。', 'settings.html');
+  } else if (sanction.type === 'mute') {
+    const until = sanction.permanent ? '永久' : (sanction.end_at ? fmtDateTime(sanction.end_at) : '未设定');
+    notify(userId, '社区', '你的账号已被限流', `限流期间暂不能投稿、评论、发帖和发送私信。结束时间：${until}。原因：${sanction.reason}`, 'settings.html');
+  } else if (sanction.type === 'ban') {
+    notify(userId, '社区', '你的账号已被封禁', `原因：${sanction.reason}。${sanction.permanent ? '本次封禁为永久封禁。' : '结束时间：' + fmtDateTime(sanction.end_at)}`, 'settings.html');
+  } else if (sanction.type === 'freeze_identity') {
+    notify(userId, '社区', '你的一个身份已被冻结', `原因：${sanction.reason}。冻结期间该身份不能发布文章与评论。`, 'identities.html');
+  }
+}
+function warningSuffix(note) { return note ? '：' + note : ''; }
+
+function announcementMeta(id) { return JSON.stringify({ announcementId: id }); }
+function broadcastAnnouncement(row) {
+  const audience = parseJson(row.audience_json, {});
+  const type = ['公告','站内信','审核通知'].includes(audience.type) ? audience.type : '公告';
+  const kind = type === '审核通知' ? '审核' : '系统';
+  const meta = announcementMeta(row.id);
+  const users = db.prepare(`SELECT id FROM users WHERE deleted_at IS NULL AND status IN ('active','muted')`).all();
+  const now = nowIso();
+  const insert = db.prepare(`INSERT INTO notifications(id, user_id, kind, title, body, link, from_label, severity, created_at, meta_json)
+    VALUES(?,?,?,?,?,?,?,?,?,?)`);
+  for (const user of users) {
+    insert.run(randomId('n_', 8), user.id, kind, row.title, row.body, 'mailbox.html?section=notices', row.sender_label || '编辑部', 'info', now, meta);
+  }
+  return users.length;
+}
+function syncAnnouncementNotifications(row) {
+  const meta = announcementMeta(row.id);
+  db.prepare('UPDATE notifications SET title=?, body=? WHERE meta_json=?').run(row.title, row.body, meta);
+}
+function removeAnnouncementNotifications(id) {
+  db.prepare('DELETE FROM notifications WHERE meta_json=?').run(announcementMeta(id));
+}
+function announcementBody(input) {
+  if (Array.isArray(input)) return input.map((p) => String(p || '').trim()).filter(Boolean).join('\n\n');
+  return String(input || '').trim();
+}
+function announcementPublic(row) {
+  const audience = parseJson(row.audience_json, {});
+  return {
+    id: row.id, type: ['公告','站内信','审核通知'].includes(audience.type) ? audience.type : '公告',
+    title: row.title, body: announcementBody(row.body), status: row.status,
+    sender: row.sender_label || '编辑部', publishedAt: row.published_at, createdAt: row.created_at
+  };
+}
+function issueSanction(admin, userId, opts) {
+  return moderationCall(() => moderation.issueSanction(admin.id, userId, opts));
+}
+function recalcQualityForRule(rule, admin) {
+  const rows = db.prepare(`SELECT a.id, a.title, a.up_count, a.down_count, a.quality_state, a.featured_override, i.owner_id
+      FROM articles a JOIN identities i ON i.id=a.author_identity_id
+      WHERE a.status='published' AND a.deleted_at IS NULL`).all();
+  let changed = 0;
+  const now = nowIso();
+  for (const a of rows) {
+    const q = qualityFor(a.up_count, a.down_count, rule, a.featured_override);
+    if (q.state === a.quality_state) continue;
+    changed += 1;
+    const eventType = q.state === 'featured' ? 'featured'
+      : q.state === 'warning' ? 'warning'
+      : q.state === 'locked' ? 'locked'
+      : (a.quality_state === 'warning' || a.quality_state === 'locked') ? 'unlocked' : 'normal';
+    db.prepare('UPDATE articles SET quality_state=?, updated_at=? WHERE id=?').run(q.state, now, a.id);
+    db.prepare(`INSERT INTO quality_events(article_id, event_type, previous_state, new_state, score, votes, rule_version_id, created_at, meta_json)
+      VALUES(?,?,?,?,?,?,?,?,?)`).run(a.id, eventType, a.quality_state, q.state, q.score, q.votes, rule.id, now, JSON.stringify({ by: admin.id }));
+    if (['warning', 'locked', 'featured', 'unlocked'].includes(eventType)) {
+      const label = eventType === 'featured' ? '精品' : eventType === 'warning' ? '预警' : eventType === 'locked' ? '锁定' : '恢复正常';
+      notify(a.owner_id, '评分', `《${a.title}》评分状态更新为${label}`, `新的评分规则生效后，这篇文章的评分状态已更新。`, `article.html?id=${a.id}`);
+    }
+  }
+  return changed;
+}
+
 function adminBootstrap(admin) {
   const queueRows = db.prepare(`SELECT a.*, i.name AS author_name, i.kind AS author_kind, u.id AS author_user_id
     FROM articles a JOIN identities i ON i.id=a.author_identity_id LEFT JOIN users u ON u.id=i.owner_id
@@ -41,30 +137,40 @@ function adminBootstrap(admin) {
     }));
   const reports = db.prepare('SELECT * FROM reports ORDER BY created_at DESC').all().map((r) => ({
     id: r.id, target: r.target_label_snapshot || r.target_id, targetId: r.target_id, targetType: r.target_type,
+    targetUserId: moderation.getTargetUserId(r.target_type, r.target_id),
     type: r.reason_code, reporter: r.reporter_label_snapshot || '用户', reason: r.reason_text || '',
-    time: fmtDateTime(r.created_at).slice(5, 16), status: r.status === 'open' ? '待处理' : r.status === 'assigned' ? '处理中' : r.status === 'resolved' ? '已处理' : '已关闭',
-    priority: r.priority || '中', assignee: r.assignee_admin_id
+    time: fmtDateTime(r.created_at).slice(5, 16), status: r.status === 'open' ? '待处理' : r.status === 'assigned' ? '处理中' : r.status === 'resolved' ? '已处理' : r.status === 'dismissed' ? '已驳回' : '已关闭',
+    priority: r.priority || '中', assignee: r.assignee_admin_id, action: r.resolution || '', resolution: r.resolution || ''
   }));
   const appeals = db.prepare(`SELECT ap.*, u.nickname AS user_name FROM appeals ap LEFT JOIN users u ON u.id=ap.user_id ORDER BY ap.created_at DESC`).all().map((a) => ({
-    id: a.id, user: a.user_name || '用户', target: a.target_label_snapshot || a.target_id, targetId: a.target_id,
+    id: a.id, user: a.user_name || '用户', userId: a.user_id, target: a.target_label_snapshot || a.target_id, targetId: a.target_id,
+    targetType: a.target_type, sanctionId: a.sanction_id,
     reason: a.reason, time: fmtDateTime(a.created_at).slice(5, 16),
-    status: a.status === 'open' ? '待复核' : a.status === 'reviewing' ? '处理中' : a.status === 'accepted' ? '已通过' : '已维持'
+    status: a.status === 'open' ? '待复核' : a.status === 'reviewing' ? '处理中' : a.status === 'accepted' ? '已通过' : '已维持',
+    action: a.resolution || '', resolution: a.resolution || ''
   }));
   const audit = db.prepare('SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 200').all().map((l) => ({
     id: 'L-' + l.id, time: fmtDateTime(l.created_at).slice(5, 16), actor: l.actor_name || l.actor_id || '系统',
     action: l.action, target: l.target_label || l.target_id || '', detail: l.basis || l.after_json || '',
     type: /拒绝|封禁|删除|失败|异常/.test(l.action) ? 'danger' : /审核通过|通过|恢复/.test(l.action) ? 'ok' : /预警|锁定|申诉/.test(l.action) ? 'warn' : 'default'
   }));
-  const messages = db.prepare('SELECT * FROM announcements ORDER BY created_at DESC').all().map((m) => ({
-    id: m.id, type: '公告', title: m.title, status: m.status === 'draft' ? '草稿' : m.status === 'withdrawn' ? '已撤回' : '已发布',
-    date: fmtDateTime(m.published_at || m.created_at), reach: '—', author: m.sender_label || '编辑部',
-    body: String(m.body || '').split(/\n{2,}/).filter(Boolean)
-  }));
+  const messages = db.prepare('SELECT * FROM announcements ORDER BY created_at DESC').all().map((m) => {
+    const audience = parseJson(m.audience_json, {});
+    const type = ['公告','站内信','审核通知'].includes(audience.type) ? audience.type : '公告';
+    const reach = db.prepare('SELECT COUNT(*) AS n FROM notifications WHERE meta_json LIKE ?').get(`%"announcementId":"${m.id}"%`).n;
+    const status = m.status === 'draft' ? '草稿' : m.status === 'withdrawn' ? '已撤回' : (type === '公告' ? '已发布' : '已发送');
+    return {
+      id: m.id, type, title: m.title, status, date: fmtDateTime(m.published_at || m.created_at),
+      reach: reach ? `${reach} 人` : (m.status === 'published' ? '已发送' : '—'), author: m.sender_label || '编辑部',
+      body: String(m.body || '').split(/\n{2,}/).filter(Boolean)
+    };
+  });
   const roles = db.prepare(`SELECT r.*, (SELECT COUNT(*) FROM admins a WHERE a.role_id=r.id) AS members FROM admin_roles r ORDER BY r.level`).all().map((r, i) => ({
-    name: r.name, desc: r.description, members: r.members, color: ['accent','pine','indigo','gold','violet','ink'][i % 6]
+    id: r.id, name: r.name, level: r.level, desc: r.description, members: r.members,
+    permissions: parseJson(r.permissions_json, []), color: ['accent','pine','indigo','gold','violet','ink'][i % 6]
   }));
   const admins = db.prepare(`SELECT a.*, r.name AS role_name, r.level AS role_level FROM admins a JOIN admin_roles r ON r.id=a.role_id ORDER BY r.level, a.display_name`).all().map((a) => ({
-    id: a.id, name: a.display_name, role: a.role_name, level: a.role_level,
+    id: a.id, userId: a.user_id, username: a.username, name: a.display_name, roleId: a.role_id, role: a.role_name, level: a.role_level,
     status: a.status === 'active' ? '正常' : '禁用', email: a.email,
     since: fmtDate(a.created_at), lastLogin: a.last_login_at ? fmtDateTime(a.last_login_at) : '—'
   }));
@@ -72,6 +178,19 @@ function adminBootstrap(admin) {
   const loginRecords = db.prepare(`SELECT al.*, a.display_name FROM admin_login_records al LEFT JOIN admins a ON a.id=al.admin_id ORDER BY al.created_at DESC LIMIT 100`).all().map((l) => ({
     adminId: l.admin_id, name: l.display_name || l.username, time: fmtDateTime(l.created_at),
     ip: l.ip || '—', device: l.user_agent || '—', result: l.success ? '成功' : '失败'
+  }));
+  const ruleRows = db.prepare(`SELECT r.*, a.display_name AS created_by_name FROM rule_versions r
+      LEFT JOIN admins a ON a.id=r.created_by_admin_id ORDER BY r.id DESC`).all().map((r) => ({
+    id: r.id, version: r.version, k: r.k, c: r.c, featuredThreshold: r.featured_threshold,
+    warningThreshold: r.warning_threshold, lockThreshold: r.lock_threshold, minVotes: r.min_votes,
+    editWindowHours: r.edit_window_hours, changeNote: r.change_note, changeReason: r.change_reason,
+    effectiveAt: r.effective_at, createdAt: r.created_at, createdBy: r.created_by_name || '系统'
+  }));
+  const scoring = { current: ruleRows[0] || null, history: ruleRows };
+  const sanctions = db.prepare(`SELECT * FROM sanctions ORDER BY created_at DESC LIMIT 200`).all().map((s) => ({
+    id: s.id, userId: s.user_id, type: s.type, scope: s.scope, targetId: s.target_id, reason: s.reason,
+    startAt: s.start_at, endAt: s.end_at, permanent: !!s.permanent, status: s.status,
+    issuedBy: s.issued_by_admin_id, createdAt: s.created_at
   }));
   const pendingCount = db.prepare("SELECT COUNT(*) AS n FROM articles WHERE status='pending' AND deleted_at IS NULL").get().n;
   const today = new Date(); today.setUTCHours(today.getUTCHours() - 8); const day = today.toISOString().slice(0, 10);
@@ -93,7 +212,7 @@ function adminBootstrap(admin) {
   });
   return {
     articles: allArticles,
-    admins, roles, loginRecords, queue, reports, appeals, usersAdmin: users, audit, messages,
+    admins, roles, loginRecords, queue, reports, appeals, usersAdmin: users, audit, messages, sanctions, scoring,
     metrics: { pending: pendingCount, today: todayCount, reports: openReports, active: activeUsers, pendingDelta: '—', todayDelta: '—', reportsDelta: '—', activeDelta: '—' },
     systemInfo: {
       uptime: '—', version: 'v4-api', status: '运行正常',
@@ -156,6 +275,338 @@ function register(router) {
         { status: nextStatus, zone: nextZone, quality: nextQuality, reason }, reason, ctx.req);
     });
     return sendJson(ctx.res, 200, { ok: true, articleId: row.id, status: nextStatus, zone: nextZone, quality: nextQuality });
+  });
+
+  router.add('POST', '/api/admin/reports/:id/resolve', async (ctx) => {
+    const admin = requireAdmin(ctx.req);
+    const body = await readJsonBody(ctx.req);
+    const action = String(body.action || '');
+    if (!REPORT_ACTIONS[action]) throw new AppError(422, 'validation_error', '举报处理动作不合法');
+    requirePermission(admin, 'community.write');
+    if (action === 'mute_permanent') requireSuper(admin);
+    const report = db.prepare('SELECT * FROM reports WHERE id=?').get(ctx.params.id);
+    if (!report) throw new AppError(404, 'report_not_found', '举报工单不存在');
+    if (['resolved','dismissed','closed'].includes(report.status)) throw new AppError(422, 'report_closed', '该工单已经处理完毕');
+    const note = optionalString(body.note, '处理意见', 1000) || '';
+    const label = REPORT_ACTIONS[action];
+    const resolution = label + warningSuffix(note);
+    const now = nowIso();
+    if (action === 'assign') {
+      const editor = db.prepare(`SELECT a.id FROM admins a JOIN admin_roles r ON r.id=a.role_id
+        WHERE a.status='active' AND r.id IN ('role_content_editor','role_admin') ORDER BY a.id LIMIT 1`).get();
+      const assignee = editor ? editor.id : admin.id;
+      db.prepare(`UPDATE reports SET status='assigned', assignee_admin_id=?, resolution=?, handled_by_admin_id=?, updated_at=? WHERE id=?`)
+        .run(assignee, resolution, admin.id, now, report.id);
+      notify(report.reporter_user_id, '举报', '举报工单已转交内容编辑', '你的举报已由社区管理员转交内容编辑进一步处理。', 'settings.html');
+      addAudit(admin, '转交举报', 'report', report.id, report.target_label_snapshot || report.target_id,
+        { status: report.status }, { status: 'assigned', resolution, assignee }, note, ctx.req);
+      return sendJson(ctx.res, 200, { ok: true, status: 'assigned', resolution, action });
+    }
+    if (['delete','hide'].includes(action) && ['user','journal'].includes(report.target_type)) {
+      throw new AppError(422, 'unsupported_action', '该举报对象不支持删除 / 隐藏内容，请改用警告或禁言');
+    }
+    const targetUser = moderation.getTargetUserId(report.target_type, report.target_id);
+    if (['warn','mute_1d','mute_7d','mute_permanent'].includes(action) && !targetUser) {
+      throw new AppError(422, 'target_user_missing', '无法确定被举报内容所属用户；请直接关闭工单或先处理内容');
+    }
+    const before = { status: report.status, resolution: report.resolution };
+    let info = { affected: false };
+    transaction(() => {
+      if (['delete','hide'].includes(action)) {
+        info = moderation.applyContentAction(report.target_type, report.target_id, action, { note });
+        if (info.affected && info.targetUserId) {
+          notify(info.targetUserId, '社区', action === 'delete' ? '你的内容已被删除' : '你的内容已被隐藏',
+            `原因：${note || '管理员根据社区规则处置'}`, 'settings.html');
+        }
+      }
+      if (action === 'warn') {
+        const sanction = issueSanction(admin, targetUser, { type: 'warn', reason: note || '举报处理警告' });
+        notifySanction(targetUser, sanction, note);
+      }
+      if (['mute_1d','mute_7d','mute_permanent'].includes(action)) {
+        const permanent = action === 'mute_permanent';
+        const days = action === 'mute_1d' ? 1 : 7;
+        const sanction = issueSanction(admin, targetUser, {
+          type: 'mute', reason: note || (permanent ? '永久禁言' : `禁言 ${days} 天`),
+          endAt: permanent ? null : new Date(Date.now() + days * 86400000).toISOString(), permanent
+        });
+        notifySanction(targetUser, sanction, note);
+      }
+      const nextStatus = action === 'dismiss' ? 'dismissed' : 'resolved';
+      db.prepare(`UPDATE reports SET status=?, resolution=?, handled_by_admin_id=?, resolved_at=?, updated_at=? WHERE id=?`)
+        .run(nextStatus, resolution, admin.id, now, now, report.id);
+      notify(report.reporter_user_id, '举报', '你的举报工单已处理', `处理结果：${resolution}`, 'settings.html');
+      addAudit(admin, '举报处理：' + label, 'report', report.id, report.target_label_snapshot || report.target_id, before,
+        { status: nextStatus, resolution, affected: !!info.affected }, note, ctx.req);
+    });
+    return sendJson(ctx.res, 200, { ok: true, status: action === 'dismiss' ? 'dismissed' : 'resolved', action, resolution, affected: !!info.affected });
+  });
+
+  router.add('POST', '/api/admin/appeals/:id/resolve', async (ctx) => {
+    const admin = requireAdmin(ctx.req);
+    const body = await readJsonBody(ctx.req);
+    const action = String(body.action || '');
+    if (!APPEAL_ACTIONS[action]) throw new AppError(422, 'validation_error', '申诉处理动作不合法');
+    requirePermission(admin, 'community.write');
+    const appeal = db.prepare('SELECT * FROM appeals WHERE id=?').get(ctx.params.id);
+    if (!appeal) throw new AppError(404, 'appeal_not_found', '申诉不存在');
+    if (['accepted','dismissed'].includes(appeal.status)) throw new AppError(422, 'appeal_closed', '该申诉已经复核完毕');
+    const note = optionalString(body.note, '处理意见', 1000) || '';
+    const label = APPEAL_ACTIONS[action];
+    const resolution = label + warningSuffix(note);
+    const now = nowIso();
+    if (action === 'assign') {
+      db.prepare(`UPDATE appeals SET status='reviewing', resolution=?, handled_by_admin_id=?, updated_at=? WHERE id=?`).run(resolution, admin.id, now, appeal.id);
+      notify(appeal.user_id, '申诉', '你的申诉正在复核', '申诉材料已转交内容编辑进一步复核。', 'settings.html');
+      addAudit(admin, '转交申诉', 'appeal', appeal.id, appeal.target_label_snapshot || appeal.target_id,
+        { status: appeal.status }, { status: 'reviewing', resolution }, note, ctx.req);
+      return sendJson(ctx.res, 200, { ok: true, status: 'reviewing', action, resolution });
+    }
+    const sanction = appeal.sanction_id ? db.prepare('SELECT * FROM sanctions WHERE id=?').get(appeal.sanction_id) : null;
+    if (action === 'accept' && ((sanction && sanction.type === 'ban') || db.prepare('SELECT status FROM users WHERE id=?').get(appeal.user_id)?.status === 'banned')) {
+      requireSuper(admin);
+    }
+    const before = { status: appeal.status, sanctionId: appeal.sanction_id };
+    let restored = false;
+    transaction(() => {
+      if (action === 'accept') {
+        if (sanction) {
+          moderationCall(() => moderation.revokeSanction(admin.id, sanction.id, resolution));
+          notify(appeal.user_id, '申诉', '申诉已通过，处罚已撤销', `处理结果：${resolution}`, 'settings.html');
+        } else {
+          moderation.recomputeUserStatus(appeal.user_id);
+          notify(appeal.user_id, '申诉', '申诉已通过', `处理结果：${resolution}`, 'settings.html');
+        }
+        restored = moderation.restoreContent(appeal.target_type, appeal.target_id);
+      } else {
+        notify(appeal.user_id, '申诉', '申诉复核结果：维持原判', `处理结果：${resolution}`, 'settings.html');
+      }
+      db.prepare(`UPDATE appeals SET status=?, resolution=?, handled_by_admin_id=?, resolved_at=?, updated_at=? WHERE id=?`)
+        .run(action === 'accept' ? 'accepted' : 'dismissed', resolution, admin.id, now, now, appeal.id);
+      addAudit(admin, '申诉复核：' + label, 'appeal', appeal.id, appeal.target_label_snapshot || appeal.target_id, before,
+        { status: action === 'accept' ? 'accepted' : 'dismissed', resolution, restored }, note, ctx.req);
+    });
+    return sendJson(ctx.res, 200, { ok: true, status: action === 'accept' ? 'accepted' : 'dismissed', action, resolution, restored });
+  });
+
+  router.add('POST', '/api/admin/users/:id/sanctions', async (ctx) => {
+    const admin = requireAdmin(ctx.req);
+    const body = await readJsonBody(ctx.req);
+    const type = String(body.type || '');
+    if (!moderation.SANCTION_TYPES.includes(type)) throw new AppError(422, 'validation_error', '处罚类型不合法');
+    requirePermission(admin, 'community.write');
+    const target = db.prepare('SELECT id, nickname, status FROM users WHERE id=? AND deleted_at IS NULL').get(ctx.params.id);
+    if (!target) throw new AppError(404, 'user_not_found', '用户不存在');
+    const permanent = !!body.permanent;
+    if ((type === 'ban' || (type === 'mute' && permanent)) && admin.role_id !== 'role_super') {
+      throw new AppError(403, 'forbidden', '永久禁言和封禁仅超级管理员可以执行');
+    }
+    if (type === 'freeze_identity' && !body.targetId) throw new AppError(422, 'validation_error', '冻结身份需要 targetId');
+    let endAt = null;
+    if (body.endAt) endAt = new Date(body.endAt).toISOString();
+    else if (type === 'mute' && !permanent) {
+      const days = Number(body.days) || 7;
+      if (!Number.isFinite(days) || days <= 0) throw new AppError(422, 'validation_error', '限流天数不合法');
+      endAt = new Date(Date.now() + days * 86400000).toISOString();
+    } else if (type === 'ban' && !permanent) {
+      const days = Number(body.days) || 7;
+      endAt = new Date(Date.now() + days * 86400000).toISOString();
+    }
+    if (type === 'ban' && !endAt) endAt = null;
+    const reason = optionalString(body.reason, '处罚原因', 1000) || '管理员处置';
+    const before = { status: target.status };
+    const sanction = transaction(() => {
+      const s = issueSanction(admin, target.id, { type, reason, endAt, permanent, targetId: body.targetId || null, scope: body.scope || null });
+      notifySanction(target.id, s, reason);
+      addAudit(admin, type === 'ban' ? '封禁用户' : type === 'mute' ? '限流用户' : type === 'warn' ? '警告用户' : '冻结身份',
+        'user', target.id, target.nickname, before, { type, permanent, endAt, reason }, reason, ctx.req);
+      return s;
+    });
+    const fresh = db.prepare('SELECT status FROM users WHERE id=?').get(target.id);
+    return sendJson(ctx.res, 201, { ok: true, sanctionId: sanction.id, userId: target.id, status: fresh.status, sanction });
+  });
+
+  router.add('POST', '/api/admin/sanctions/:id/revoke', async (ctx) => {
+    const admin = requireAdmin(ctx.req);
+    const body = await readJsonBody(ctx.req);
+    requirePermission(admin, 'community.write');
+    const sanction = db.prepare('SELECT * FROM sanctions WHERE id=?').get(ctx.params.id);
+    if (!sanction) throw new AppError(404, 'sanction_not_found', '处罚记录不存在');
+    if (sanction.type === 'ban' && admin.role_id !== 'role_super') throw new AppError(403, 'forbidden', '撤销封禁仅超级管理员可以执行');
+    const note = optionalString(body.note, '撤销原因', 1000) || '';
+    const result = transaction(() => {
+      const s = moderationCall(() => moderation.revokeSanction(admin.id, sanction.id, note));
+      const user = db.prepare('SELECT status FROM users WHERE id=?').get(sanction.user_id);
+      notify(sanction.user_id, '社区', '一项社区处罚已被撤销', note ? `撤销说明：${note}` : '相关处罚已撤销。', 'settings.html');
+      addAudit(admin, '撤销处罚', 'user', sanction.user_id, sanction.user_id, { sanctionId: sanction.id, status: sanction.status },
+        { sanctionId: sanction.id, status: s.status, userStatus: user?.status }, note, ctx.req);
+      return s;
+    });
+    return sendJson(ctx.res, 200, { ok: true, sanctionId: result.id, userId: result.user_id });
+  });
+
+  router.add('POST', '/api/admin/rules', async (ctx) => {
+    const admin = requireAdmin(ctx.req);
+    requireSuper(admin);
+    const body = await readJsonBody(ctx.req);
+    const num = (key, fallback) => {
+      const v = body[key] ?? body[key.replace(/[A-Z]/g, (m) => '_' + m.toLowerCase())];
+      const n = Number(v);
+      return Number.isFinite(n) ? n : fallback;
+    };
+    const previous = currentRule();
+    const rule = {
+      k: num('k', previous.k), c: num('c', previous.c),
+      featured_threshold: num('featuredThreshold', previous.featured_threshold),
+      warning_threshold: num('warningThreshold', previous.warning_threshold),
+      lock_threshold: num('lockThreshold', previous.lock_threshold),
+      min_votes: Math.round(num('minVotes', previous.min_votes)),
+      edit_window_hours: Math.round(num('editWindowHours', previous.edit_window_hours))
+    };
+    if (rule.k <= 0 || rule.c <= 0) throw new AppError(422, 'validation_error', 'K 与 C 必须大于 0');
+    if (rule.min_votes < 1) throw new AppError(422, 'validation_error', '最小有效票数必须至少为 1');
+    if (!(rule.featured_threshold > rule.warning_threshold && rule.warning_threshold > rule.lock_threshold)) {
+      throw new AppError(422, 'validation_error', '阈值必须满足：精品 > 预警 > 锁定');
+    }
+    if (rule.edit_window_hours < 0) throw new AppError(422, 'validation_error', '编辑窗口不能为负数');
+    const maxRow = db.prepare(`SELECT MAX(CAST(SUBSTR(version, 2) AS INTEGER)) AS n FROM rule_versions WHERE version LIKE 'v%'`).get();
+    const version = 'v' + (Number(maxRow?.n || 0) + 1);
+    const now = nowIso();
+    const note = optionalString(body.changeNote, '版本说明', 500) || `K=${rule.k}，C=${rule.c}，精品>${rule.featured_threshold}，预警<${rule.warning_threshold}，锁定<${rule.lock_threshold}，最小票数=${rule.min_votes}`;
+    const reason = optionalString(body.changeReason, '调整原因', 1000) || '后台评分参数调整';
+    let newId = null;
+    let changed = 0;
+    transaction(() => {
+      const result = db.prepare(`INSERT INTO rule_versions(version, k, c, featured_threshold, warning_threshold, lock_threshold,
+          min_votes, edit_window_hours, author_votes_count, change_note, change_reason, created_by_admin_id, effective_at, created_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(version, rule.k, rule.c, rule.featured_threshold, rule.warning_threshold,
+        rule.lock_threshold, rule.min_votes, rule.edit_window_hours, 0, note, reason, admin.id, now, now);
+      newId = result.lastInsertRowid;
+      const stored = db.prepare('SELECT * FROM rule_versions WHERE id=?').get(newId);
+      changed = recalcQualityForRule(stored, admin);
+      addAudit(admin, '发布评分规则 ' + version, 'rules', String(newId), '评分规则 ' + version,
+        { version: previous.version || null, k: previous.k, c: previous.c, featured: previous.featured_threshold, warning: previous.warning_threshold, lock: previous.lock_threshold, minVotes: previous.min_votes },
+        { version, ...rule, changed }, note + (reason ? ' / ' + reason : ''), ctx.req);
+    });
+    const fresh = db.prepare('SELECT * FROM rule_versions WHERE id=?').get(newId);
+    return sendJson(ctx.res, 201, { ok: true, rule: { id: fresh.id, version: fresh.version, k: fresh.k, c: fresh.c, featuredThreshold: fresh.featured_threshold, warningThreshold: fresh.warning_threshold, lockThreshold: fresh.lock_threshold, minVotes: fresh.min_votes }, changed });
+  });
+
+  router.add('POST', '/api/admin/admins', async (ctx) => {
+    const admin = requireAdmin(ctx.req);
+    requireSuper(admin);
+    const body = await readJsonBody(ctx.req);
+    const userId = requireString(body.userId || body.id, '用户 ID', 1, 120);
+    const user = db.prepare('SELECT * FROM users WHERE id=? AND deleted_at IS NULL').get(userId);
+    if (!user) throw new AppError(404, 'user_not_found', '用户不存在');
+    const role = body.roleId
+      ? db.prepare('SELECT * FROM admin_roles WHERE id=?').get(body.roleId)
+      : db.prepare('SELECT * FROM admin_roles WHERE name=?').get(requireString(body.roleName || body.role, '角色', 1, 80));
+    if (!role) throw new AppError(422, 'invalid_role', '角色不存在');
+    if (role.id === 'role_system') throw new AppError(422, 'invalid_role', '系统模块不能分配给管理员');
+    let existing = db.prepare('SELECT * FROM admins WHERE user_id=? OR id=?').get(user.id, user.id);
+    if (existing && existing.role_id === 'role_super' && role.id !== 'role_super') {
+      const supers = db.prepare(`SELECT COUNT(*) AS n FROM admins WHERE role_id='role_super' AND status='active' AND id<>?`).get(existing.id).n;
+      if (!supers) throw new AppError(422, 'last_super_admin', '至少需要保留一名超级管理员');
+    }
+    const initialPassword = crypto.randomBytes(9).toString('base64url');
+    const now = nowIso();
+    let created = false;
+    if (existing) {
+      db.prepare('UPDATE admins SET role_id=?, status=?, display_name=?, email=?, updated_at=? WHERE id=?').run(role.id, 'active', user.nickname, user.email || null, now, existing.id);
+    } else {
+      const newId = user.id;
+      if (db.prepare('SELECT 1 FROM admins WHERE id=? OR username=?').get(newId, user.id)) {
+        throw new AppError(409, 'admin_conflict', '该用户 ID 已被其他管理员账号占用');
+      }
+      db.prepare(`INSERT INTO admins(id, user_id, username, display_name, email, password_hash, role_id, status, created_at, updated_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?)`).run(newId, user.id, user.id, user.nickname, user.email || null, hashPassword(initialPassword), role.id, 'active', now, now);
+      existing = db.prepare('SELECT * FROM admins WHERE id=?').get(newId);
+      created = true;
+    }
+    addAudit(admin, created ? '新建管理员' : '调整管理员角色', 'admin', existing.id, existing.display_name || user.nickname,
+      { roleId: existing.role_id }, { roleId: role.id, roleName: role.name, created }, null, ctx.req);
+    return sendJson(ctx.res, created ? 201 : 200, { ok: true, adminId: existing.id, role: role.name, created, initialPassword: created ? initialPassword : null });
+  });
+
+  router.add('POST', '/api/admin/announcements', async (ctx) => {
+    const admin = requireAdmin(ctx.req);
+    requirePermission(admin, 'notifications.write');
+    const body = await readJsonBody(ctx.req);
+    const type = String(body.type || '公告');
+    if (!['公告','站内信','审核通知'].includes(type)) throw new AppError(422, 'validation_error', '消息类型不合法');
+    const title = requireString(body.title, '标题', 2, 160);
+    const content = announcementBody(body.body);
+    if (!content) throw new AppError(422, 'validation_error', '消息正文不能为空');
+    const status = body.status === 'draft' ? 'draft' : 'published';
+    const now = nowIso();
+    const id = randomId('m_', 8);
+    const sender = optionalString(body.senderLabel, '发送方', 80) || (admin.display_name || 'Super Nature 编辑部');
+    let reach = 0;
+    transaction(() => {
+      db.prepare(`INSERT INTO announcements(id, title, body, sender_label, audience_json, status, author_admin_id, published_at, created_at, updated_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?)`).run(id, title, content, sender, JSON.stringify({ type, audience: 'all' }), status,
+        admin.id, status === 'published' ? now : null, now, now);
+      if (status === 'published') reach = broadcastAnnouncement(db.prepare('SELECT * FROM announcements WHERE id=?').get(id));
+      addAudit(admin, '创建消息', 'announcement', id, title, null, { type, status, reach }, null, ctx.req);
+    });
+    return sendJson(ctx.res, 201, { ok: true, announcementId: id, status, type, reach });
+  });
+
+  router.add('PATCH', '/api/admin/announcements/:id', async (ctx) => {
+    const admin = requireAdmin(ctx.req);
+    requirePermission(admin, 'notifications.write');
+    const row = db.prepare('SELECT * FROM announcements WHERE id=?').get(ctx.params.id);
+    if (!row) throw new AppError(404, 'announcement_not_found', '消息不存在');
+    const body = await readJsonBody(ctx.req);
+    const type = body.type == null ? (parseJson(row.audience_json, {}).type || '公告') : String(body.type);
+    if (!['公告','站内信','审核通知'].includes(type)) throw new AppError(422, 'validation_error', '消息类型不合法');
+    const title = body.title == null ? row.title : requireString(body.title, '标题', 2, 160);
+    const content = body.body == null ? row.body : announcementBody(body.body);
+    if (!content) throw new AppError(422, 'validation_error', '消息正文不能为空');
+    const now = nowIso();
+    db.prepare('UPDATE announcements SET title=?, body=?, audience_json=?, updated_at=? WHERE id=?').run(
+      title, content, JSON.stringify({ ...parseJson(row.audience_json, {}), type, audience: 'all' }), now, row.id
+    );
+    const fresh = db.prepare('SELECT * FROM announcements WHERE id=?').get(row.id);
+    if (fresh.status === 'published') syncAnnouncementNotifications(fresh);
+    addAudit(admin, '编辑消息', 'announcement', row.id, title, { title: row.title, type: parseJson(row.audience_json, {}).type || '公告' }, { title, type }, null, ctx.req);
+    return sendJson(ctx.res, 200, { ok: true, id: row.id, status: fresh.status, reach: db.prepare('SELECT COUNT(*) AS n FROM notifications WHERE meta_json=?').get(announcementMeta(row.id)).n });
+  });
+
+  router.add('POST', '/api/admin/announcements/:id/withdraw', async (ctx) => {
+    const admin = requireAdmin(ctx.req);
+    requirePermission(admin, 'notifications.write');
+    const row = db.prepare('SELECT * FROM announcements WHERE id=?').get(ctx.params.id);
+    if (!row) throw new AppError(404, 'announcement_not_found', '消息不存在');
+    if (row.status !== 'published') throw new AppError(422, 'invalid_status', '只有已发布的公告或消息可以撤回');
+    const body = await readJsonBody(ctx.req);
+    const reason = optionalString(body.reason || body.note, '撤回原因', 500) || '';
+    const now = nowIso();
+    const reach = db.prepare('SELECT COUNT(*) AS n FROM notifications WHERE meta_json=?').get(announcementMeta(row.id)).n;
+    transaction(() => {
+      db.prepare(`UPDATE announcements SET status='withdrawn', withdrawn_at=?, withdraw_reason=?, updated_at=? WHERE id=?`).run(now, reason || null, now, row.id);
+      removeAnnouncementNotifications(row.id);
+      addAudit(admin, '撤回消息', 'announcement', row.id, row.title, { status: row.status, reach }, { status: 'withdrawn', reason }, reason, ctx.req);
+    });
+    return sendJson(ctx.res, 200, { ok: true, id: row.id, status: 'withdrawn' });
+  });
+
+  router.add('POST', '/api/admin/announcements/:id/publish', async (ctx) => {
+    const admin = requireAdmin(ctx.req);
+    requirePermission(admin, 'notifications.write');
+    const row = db.prepare('SELECT * FROM announcements WHERE id=?').get(ctx.params.id);
+    if (!row) throw new AppError(404, 'announcement_not_found', '消息不存在');
+    if (row.status === 'published') throw new AppError(422, 'invalid_status', '这条消息已经发布');
+    const now = nowIso();
+    let reach = 0;
+    transaction(() => {
+      db.prepare(`UPDATE announcements SET status='published', published_at=?, withdrawn_at=NULL, withdraw_reason=NULL, updated_at=? WHERE id=?`).run(now, now, row.id);
+      const fresh = db.prepare('SELECT * FROM announcements WHERE id=?').get(row.id);
+      reach = broadcastAnnouncement(fresh);
+      addAudit(admin, row.status === 'draft' ? '发布消息' : '重新发送消息', 'announcement', row.id, row.title, { status: row.status }, { status: 'published', reach }, null, ctx.req);
+    });
+    return sendJson(ctx.res, 200, { ok: true, id: row.id, status: 'published', reach });
   });
 }
 

@@ -8,7 +8,7 @@ const {
 const {
   hashPassword, verifyPassword, startUserSession, clearUserSession,
   startAdminSession, clearAdminSession, recordUserLogin, recordAdminLogin,
-  currentUser, currentAdmin, adminPermissions, sessionToken, USER_COOKIE, ADMIN_COOKIE, hashToken
+  currentUser, currentAdmin, adminPermissions, sessionToken, USER_COOKIE, ADMIN_COOKIE, hashToken, expireSanctionsForUser
 } = require('../auth');
 const { buildSnapshot, parseJson } = require('../domain');
 
@@ -84,6 +84,8 @@ function register(router) {
       recordUserLogin(ctx.req, { userId: user?.id, account, success: false, reason: '账号或密码错误' });
       throw new AppError(401, 'invalid_credentials', '账号或密码错误');
     }
+    expireSanctionsForUser(user.id);
+    user = db.prepare('SELECT * FROM users WHERE id=?').get(user.id);
     if (user.status === 'banned' || user.status === 'deleted') {
       recordUserLogin(ctx.req, { userId: user.id, account, success: false, reason: '账号不可用' });
       throw new AppError(403, 'account_unavailable', '账号当前不可登录');

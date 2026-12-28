@@ -2,7 +2,7 @@
 
 const { db, nowIso, randomId, transaction } = require('../db');
 const { AppError, requireString, optionalString, sendJson, readJsonBody } = require('../http');
-const { requireUser, currentUser } = require('../auth');
+const { requireUser, requireWriter, currentUser } = require('../auth');
 const { buildSnapshot, fmtDateTime, fmtShortDate } = require('../domain');
 
 function register(router) {
@@ -42,7 +42,7 @@ function register(router) {
   });
 
   router.add('POST', '/api/conversations/:userId/messages', async (ctx) => {
-    const user = requireUser(ctx.req);
+    const user = requireWriter(ctx.req);
     const body = await readJsonBody(ctx.req);
     const recipientId = ctx.params.userId;
     if (recipientId === user.id) throw new AppError(422, 'cannot_message_self', '不能给自己发送私信');
@@ -120,6 +120,42 @@ function register(router) {
       'open', '中', JSON.stringify({ label }), now, now
     );
     return sendJson(ctx.res, 201, { reportId: id });
+  });
+
+  router.add('POST', '/api/appeals', async (ctx) => {
+    const user = requireUser(ctx.req);
+    const body = await readJsonBody(ctx.req);
+    const targetType = String(body.targetType || 'user').trim();
+    if (!['article','comment','post','message','identity','user'].includes(targetType)) throw new AppError(422, 'validation_error', '申诉对象类型不合法');
+    const targetId = requireString(body.targetId || user.id, '申诉对象', 1, 200);
+    const reason = requireString(body.reason, '申诉理由', 8, 2000);
+    let sanctionId = optionalString(body.sanctionId, '处罚编号', 120) || null;
+    if (sanctionId) {
+      const sanction = db.prepare('SELECT id FROM sanctions WHERE id=? AND user_id=?').get(sanctionId, user.id);
+      if (!sanction) throw new AppError(422, 'invalid_sanction', '处罚记录不存在或不属于当前账号');
+    } else if (targetType === 'user' && targetId === user.id) {
+      const active = db.prepare(`SELECT id FROM sanctions WHERE user_id=? AND status='active'
+          AND type IN ('mute','ban','freeze_identity','warn') AND (permanent=1 OR end_at IS NULL OR end_at > ?)
+          ORDER BY created_at DESC LIMIT 1`).get(user.id, nowIso());
+      sanctionId = active ? active.id : null;
+    }
+    let label = targetId;
+    try {
+      if (targetType === 'article') label = db.prepare('SELECT title FROM articles WHERE id=?').get(targetId)?.title || label;
+      else if (targetType === 'comment') label = (db.prepare('SELECT content FROM comments WHERE id=?').get(targetId)?.content || label).slice(0, 80);
+      else if (targetType === 'post') label = db.prepare('SELECT title FROM posts WHERE id=?').get(targetId)?.title || label;
+      else if (targetType === 'user') label = db.prepare('SELECT nickname FROM users WHERE id=?').get(targetId)?.nickname || label;
+      else if (targetType === 'message') label = (db.prepare('SELECT body FROM messages WHERE id=?').get(targetId)?.body || label).slice(0, 80);
+      else if (targetType === 'identity') label = db.prepare('SELECT name FROM identities WHERE id=?').get(targetId)?.name || label;
+    } catch (error) { /* fall back to raw target id */ }
+    const now = nowIso();
+    const id = randomId('AP-', 6).toUpperCase();
+    db.prepare(`INSERT INTO appeals(id, user_id, sanction_id, target_type, target_id, target_label_snapshot, reason, evidence_url,
+        status, rule_version, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      id, user.id, sanctionId, targetType, targetId, label, reason,
+      optionalString(body.evidenceUrl, '证据链接', 1000) || null, 'open', null, now, now
+    );
+    return sendJson(ctx.res, 201, { appealId: id });
   });
 }
 

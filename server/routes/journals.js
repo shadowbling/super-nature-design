@@ -1,8 +1,8 @@
-'use strict';
+﻿'use strict';
 
 const { db, nowIso, randomId } = require('../db');
 const { AppError, optionalString, sendJson, readJsonBody } = require('../http');
-const { requireUser, currentUser } = require('../auth');
+const { requireUser, requireWriter, currentUser } = require('../auth');
 const { buildSnapshot } = require('../domain');
 
 function register(router) {
@@ -31,7 +31,7 @@ function register(router) {
   });
 
   router.add('POST', '/api/journals/:id/submissions', async (ctx) => {
-    const user = requireUser(ctx.req);
+    const user = requireWriter(ctx.req);
     const body = await readJsonBody(ctx.req);
     const journal = db.prepare("SELECT * FROM journals WHERE id=? AND deleted_at IS NULL AND status IN ('cfp','editing')").get(ctx.params.id);
     if (!journal) throw new AppError(404, 'journal_not_found', '当前季刊不存在或已截止');

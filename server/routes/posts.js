@@ -1,8 +1,8 @@
-'use strict';
+﻿'use strict';
 
 const { db, nowIso, randomId, transaction } = require('../db');
 const { AppError, requireString, optionalString, sendJson, readJsonBody } = require('../http');
-const { requireUser, currentUser } = require('../auth');
+const { requireUser, requireWriter, currentUser } = require('../auth');
 const { buildSnapshot } = require('../domain');
 
 function contentToBlocks(input) {
@@ -28,7 +28,7 @@ function register(router) {
   });
 
   router.add('POST', '/api/posts', async (ctx) => {
-    const user = requireUser(ctx.req);
+    const user = requireWriter(ctx.req);
     const body = await readJsonBody(ctx.req);
     const title = requireString(body.title, '帖子标题', 4, 120);
     const blocks = contentToBlocks(body.content ?? body.body);

@@ -8,7 +8,7 @@
     main.innerHTML = `
       <section class="page-head" style="padding-bottom:0;border-bottom:0">
         <div class="container">
-          <div class="journal-hero">
+          ${call ? `<div class="journal-hero">
             <div>${SN.callCover(call)}</div>
             <div>
               <p class="eyebrow">QUARTERLY / 季刊 · 本期征稿</p>
@@ -17,12 +17,12 @@
               <div class="jh-meta">
                 <div><b>${SN.esc(call.issue)}</b><span>${SN.esc(call.season)}</span></div>
                 <div><b>${SN.esc(call.editor)}</b><span>本期主编</span></div>
-                <div class="jh-deadline"><b>${SN.esc(call.deadline.replace(/-/g, '.'))}</b><span>截稿日期 · 剩余 ${call.daysLeft} 天</span></div>
+                <div class="jh-deadline"><b>${SN.esc(call.deadline ? call.deadline.replace(/-/g, '.') : '待定')}</b><span>${call.daysLeft != null ? '截稿日期 · 剩余 ' + call.daysLeft + ' 天' : '截稿日期待定'}</span></div>
               </div>
               <div class="jh-call-status"><span class="badge">征稿中</span><span>已接收 <b>${call.submitted}</b> 篇稿件审核中</span><span class="dot">·</span><span>尚未出刊</span></div>
               <div class="row" style="margin-top:22px"><button class="btn" type="button" data-open-call>应征本期季刊 ${SN.icon('arrow')}</button><a class="btn btn--ghost" href="#past">查看往期季刊</a></div>
             </div>
-          </div>
+          </div>` : `<div class="panel" style="max-width:860px;margin-top:10px"><p class="eyebrow">QUARTERLY / 季刊</p><h2 style="font-size:26px;margin:10px 0">本期征稿暂未开启</h2><p class="small muted" style="line-height:1.9">编辑部正在准备下一期季刊。可以先浏览往期内容，新的征稿开启后会在这里公布。</p></div>`}
         </div>
       </section>
 

@@ -30,14 +30,19 @@
             </div>
           </div>
           <aside class="hero-feature">
-            <div class="feature-label"><span>本期季刊 · 征稿中</span><span>NO. 13</span></div>
+            ${call ? `<div class="feature-label"><span>本期季刊 · 征稿中</span><span>${SN.esc(call.issue)}</span></div>
             ${SN.callCover(call)}
             <div class="feature-caption">
               <h3>${SN.esc(call.theme)}</h3>
               <p>${SN.esc(call.intro)}</p>
-              <p class="small muted" style="margin-top:8px">已接收 ${call.submitted} 篇稿件审核中 · 截稿 ${SN.esc(call.deadline.replace(/-/g, '.'))}</p>
+              <p class="small muted" style="margin-top:8px">已接收 ${call.submitted} 篇稿件审核中 · ${call.deadline ? '截稿 ' + SN.esc(call.deadline.replace(/-/g, '.')) : '截稿日期待定'}</p>
               <div class="feature-meta"><span>${SN.esc(call.season)}</span><a class="text-link" href="journals.html">查看征稿 ${SN.icon('arrow')}</a></div>
-            </div>
+            </div>` : `<div class="feature-label"><span>本期季刊</span></div>
+            <div class="feature-caption">
+              <h3>本期征稿暂未开启</h3>
+              <p>编辑部正在准备下一期内容，可以先浏览往期季刊。</p>
+              <div class="feature-meta"><a class="text-link" href="journals.html">查看季刊 ${SN.icon('arrow')}</a></div>
+            </div>`}
           </aside>
         </div>
       </section>
@@ -98,13 +103,13 @@
           <div>
             <div class="panel" style="padding:26px">
               <p class="eyebrow">OPEN CALL</p>
-              <h3 style="font-size:24px;margin-bottom:8px">2027 春季刊<br>「传承与误读」</h3>
-              <p class="small muted" style="line-height:1.85;margin-bottom:18px">我们寻找那些被后来者读错、传错、却因此长出新枝的设定。截止 2027.01.20。</p>
+              ${call ? `<h3 style="font-size:24px;margin-bottom:8px">${SN.esc(call.season)}<br>「${SN.esc(call.theme)}」</h3>
+              <p class="small muted" style="line-height:1.85;margin-bottom:18px">${SN.esc(call.intro)}${call.deadline ? ' 截止 ' + SN.esc(call.deadline.replace(/-/g, '.')) + '。' : ''}</p>
               <div class="progress" style="margin-bottom:10px"><span style="width:62%"></span></div>
-              <div class="row-between small muted" style="margin-bottom:18px"><span>已收到 186 篇应征</span><span>还剩 ${d.currentCall.daysLeft} 天</span></div>
+              <div class="row-between small muted" style="margin-bottom:18px"><span>已收到 ${call.submitted} 篇应征</span><span>${call.daysLeft != null ? '还剩 ' + call.daysLeft + ' 天' : '征稿进行中'}</span></div>
               <button class="btn btn--block" type="button" data-open-call>应征本期季刊</button>
               <div class="divider-text" style="margin:18px 0">或者</div>
-              <a class="text-link" href="journals.html">先看看征稿要求 ${SN.icon('arrow')}</a>
+              <a class="text-link" href="journals.html">先看看征稿要求 ${SN.icon('arrow')}</a>` : `<h3 style="font-size:22px;margin-bottom:8px">本期征稿暂未开启</h3><p class="small muted" style="line-height:1.85;margin-bottom:18px">可以先去季刊主页看看往期内容，征稿开启后会在那里公布。</p><a class="text-link" href="journals.html">查看季刊主页 ${SN.icon('arrow')}</a>`}
             </div>
           </div>
         </div>

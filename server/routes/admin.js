@@ -53,6 +53,35 @@ function notifySanction(userId, sanction, reason) {
 }
 function warningSuffix(note) { return note ? '：' + note : ''; }
 
+function parseDateInput(value) {
+  if (value == null || value === '') return null;
+  const s = String(value);
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(s + 'T00:00:00+08:00') : new Date(s);
+  if (Number.isNaN(d.getTime())) throw new AppError(422, 'validation_error', '日期格式不正确');
+  return d.toISOString();
+}
+function nextIssueNo() {
+  const rows = db.prepare("SELECT issue_no FROM journals").all();
+  let max = 0;
+  for (const row of rows) {
+    const m = String(row.issue_no || '').match(/(\d+)/);
+    if (m) max = Math.max(max, Number(m[1]));
+  }
+  return `总第 ${max + 1} 期`;
+}
+function journalPublishNotify(issue) {
+  const articleOwners = db.prepare(`SELECT DISTINCT i.owner_id, a.title FROM journal_articles ja
+      JOIN articles a ON a.id=ja.article_id JOIN identities i ON i.id=a.author_identity_id WHERE ja.journal_id=?`).all(issue.id);
+  for (const row of articleOwners) {
+    if (!row.owner_id) continue;
+    notify(row.owner_id, '季刊', `《${row.title}》已收录进《${issue.theme}》`,
+      `${issue.season}（${issue.issue_no}）已发布，你的文章已收录本期季刊。`, `journal.html?id=${issue.id}`);
+  }
+  const subscribers = db.prepare('SELECT user_id FROM journal_subscribers WHERE journal_id=?').all(issue.id);
+  for (const sub of subscribers) {
+    notify(sub.user_id, '季刊', `${issue.season}「${issue.theme}」已出刊`, '新一期季刊已经发布，点击查看目录。', `journal.html?id=${issue.id}`);
+  }
+}
 function announcementMeta(id) { return JSON.stringify({ announcementId: id }); }
 function broadcastAnnouncement(row) {
   const audience = parseJson(row.audience_json, {});
@@ -113,6 +142,77 @@ function recalcQualityForRule(rule, admin) {
     }
   }
   return changed;
+}
+
+function journalStatusLabel(status) {
+  return status === 'cfp' ? '征稿中' : status === 'editing' ? '编校中' : status === 'archived' ? '已归档' : '已发布';
+}
+function journalSubmissionStatusLabel(status, articleStatus) {
+  if (status === 'pending') return '等待文章审核';
+  if (status === 'submitted') return articleStatus === 'published' ? '待季刊评审' : '等待文章审核';
+  if (status === 'accepted') return '已收录';
+  return '未收录';
+}
+function adminJournalData() {
+  const rows = db.prepare('SELECT * FROM journals WHERE deleted_at IS NULL ORDER BY sort_order DESC, published_at DESC, created_at DESC').all();
+  const articleLinks = db.prepare('SELECT journal_id, article_id FROM journal_articles ORDER BY journal_id, position').all();
+  const byJournal = new Map();
+  for (const link of articleLinks) {
+    if (!byJournal.has(link.journal_id)) byJournal.set(link.journal_id, []);
+    byJournal.get(link.journal_id).push(link.article_id);
+  }
+  const editorIds = [...new Set(rows.map((r) => r.editor_identity_id).filter(Boolean))];
+  const editorMap = new Map();
+  for (const id of editorIds) {
+    const ident = db.prepare('SELECT name FROM identities WHERE id=?').get(id);
+    if (ident) editorMap.set(id, ident.name);
+  }
+  const actualCounts = new Map();
+  for (const c of db.prepare('SELECT journal_id, COUNT(*) AS n FROM journal_submissions GROUP BY journal_id').all()) actualCounts.set(c.journal_id, c.n);
+  const journals = rows.map((j) => {
+    const articles = byJournal.get(j.id) || [];
+    return {
+      id: j.id, issue: j.issue_no, season: j.season, theme: j.theme, en: j.en || 'CALL FOR PAPERS',
+      date: fmtDate(j.published_at || j.expected_publish_at || j.created_at), pages: Number(j.pages) || 0,
+      editor: j.editor_identity_id ? (editorMap.get(j.editor_identity_id) || '') : '', editorIdentityId: j.editor_identity_id || null,
+      intro: j.intro || '', editorNote: j.editor_note || '', cfpText: j.cfp_text || '',
+      colors: parseJson(j.cover_colors_json, ['#274136', '#101a14']), articles,
+      status: j.status, statusLabel: journalStatusLabel(j.status),
+      submissionDeadline: fmtDate(j.submission_deadline), expectedPublishAt: fmtDate(j.expected_publish_at),
+      publishedAt: fmtDate(j.published_at), submissionCount: actualCounts.get(j.id) || 0,
+      submissionsBase: Number(j.submissions_base) || 0,
+      submissionTotal: (Number(j.submissions_base) || 0) + (actualCounts.get(j.id) || 0),
+      sortOrder: j.sort_order || 0
+    };
+  });
+  const cfp = rows.find((j) => j.status === 'cfp') || null;
+  let currentCall = null;
+  if (cfp) {
+    const deadline = cfp.submission_deadline;
+    const daysLeft = deadline ? Math.ceil((new Date(deadline).getTime() - Date.now()) / 86400000) : null;
+    currentCall = {
+      id: cfp.id, issue: cfp.issue_no, season: cfp.season, theme: cfp.theme,
+      deadline: fmtDate(cfp.submission_deadline), daysLeft,
+      status: deadline && new Date(deadline) < new Date() ? '已结束' : '征稿中',
+      submitted: (Number(cfp.submissions_base) || 0) + (actualCounts.get(cfp.id) || 0),
+      editor: cfp.editor_identity_id ? (editorMap.get(cfp.editor_identity_id) || '') : '',
+      en: cfp.en || 'CALL FOR PAPERS',
+      colors: parseJson(cfp.cover_colors_json, ['#3b3420', '#141008']),
+      intro: cfp.intro || '', cfpText: cfp.cfp_text || ''
+    };
+  }
+  const journalSubmissions = db.prepare(`SELECT js.*, j.season AS journal_season, j.theme AS journal_theme,
+      a.title AS article_title, a.article_no, a.zone, a.status AS article_status, i.name AS author_name, u.nickname AS submitter_name
+    FROM journal_submissions js JOIN journals j ON j.id=js.journal_id JOIN articles a ON a.id=js.article_id
+    LEFT JOIN identities i ON i.id=a.author_identity_id LEFT JOIN users u ON u.id=js.submitted_by_user_id
+    ORDER BY js.created_at DESC LIMIT 300`).all().map((s) => ({
+    id: s.id, journalId: s.journal_id, journalSeason: s.journal_season, journalTheme: s.journal_theme,
+    articleId: s.article_id, articleNo: s.article_no, title: s.article_title, zone: s.zone,
+    author: s.author_name || '佚名', submitter: s.submitter_name || '作者', articleStatus: s.article_status,
+    note: s.note || '', status: s.status, statusLabel: journalSubmissionStatusLabel(s.status, s.article_status),
+    createdAt: s.created_at, reviewedAt: s.reviewed_at, reviewReason: s.review_reason
+  }));
+  return { journals, currentCall, journalSubmissions };
 }
 
 function adminBootstrap(admin) {
@@ -212,6 +312,7 @@ function adminBootstrap(admin) {
   });
   return {
     articles: allArticles,
+    ...adminJournalData(),
     admins, roles, loginRecords, queue, reports, appeals, usersAdmin: users, audit, messages, sanctions, scoring,
     metrics: { pending: pendingCount, today: todayCount, reports: openReports, active: activeUsers, pendingDelta: '—', todayDelta: '—', reportsDelta: '—', activeDelta: '—' },
     systemInfo: {
@@ -269,6 +370,11 @@ function register(router) {
         last_reviewed_at=?, last_reviewed_by=?, review_note=?, updated_at=? WHERE id=?`).run(
         nextStatus, nextZone, nextQuality, nextStatus, now, now, admin.id, reason || null, now, row.id
       );
+      if (nextStatus === 'published') {
+        db.prepare(`UPDATE journal_submissions SET status='submitted', updated_at=? WHERE article_id=? AND status='pending'`).run(now, row.id);
+      } else if (nextStatus === 'rejected') {
+        db.prepare(`DELETE FROM journal_submissions WHERE article_id=? AND status='pending'`).run(row.id);
+      }
       const owner = db.prepare('SELECT i.owner_id FROM identities i WHERE i.id=?').get(row.author_identity_id);
       notify(owner?.owner_id, '审核', title, message, `article.html?id=${row.id}`);
       addAudit(admin, action === 'approve' ? '审核通过' : action === 'reject' ? '审核打回' : '建议降区', 'article', row.id, row.title, before,
@@ -607,6 +713,126 @@ function register(router) {
       addAudit(admin, row.status === 'draft' ? '发布消息' : '重新发送消息', 'announcement', row.id, row.title, { status: row.status }, { status: 'published', reach }, null, ctx.req);
     });
     return sendJson(ctx.res, 200, { ok: true, id: row.id, status: 'published', reach });
+  });
+
+  router.add('POST', '/api/admin/journals', async (ctx) => {
+    const admin = requireAdmin(ctx.req);
+    requirePermission(admin, 'journal.write');
+    const body = await readJsonBody(ctx.req);
+    const season = requireString(body.season, '季刊名称', 2, 120);
+    const theme = requireString(body.theme, '主题', 2, 120);
+    const issueNo = optionalString(body.issueNo, '期号', 40) || nextIssueNo();
+    if (db.prepare('SELECT 1 FROM journals WHERE issue_no=?').get(issueNo)) throw new AppError(409, 'issue_exists', '期号已存在');
+    const status = body.status === 'cfp' ? 'cfp' : 'editing';
+    if (status === 'cfp' && db.prepare("SELECT 1 FROM journals WHERE status='cfp' AND deleted_at IS NULL").get()) {
+      throw new AppError(422, 'cfp_exists', '已经有征稿中的期目；请先修改原期目的状态');
+    }
+    const deadline = parseDateInput(body.submissionDeadline);
+    const expected = parseDateInput(body.expectedPublishAt);
+    let editor = optionalString(body.editorIdentityId, '主编身份', 120) || db.prepare("SELECT editor_identity_id FROM journals WHERE status='cfp' AND deleted_at IS NULL ORDER BY sort_order DESC LIMIT 1").get()?.editor_identity_id || null;
+    if (editor && !db.prepare('SELECT 1 FROM identities WHERE id=? AND deleted_at IS NULL').get(editor)) throw new AppError(422, 'invalid_editor', '主编身份不存在');
+    const maxSort = db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS n FROM journals').get().n;
+    const colors = Array.isArray(body.colors) && body.colors.length === 2 ? body.colors.map(String) : ['#274136', '#101a14'];
+    const id = randomId('j_', 8);
+    const now = nowIso();
+    db.prepare(`INSERT INTO journals(id, issue_no, season, theme, en, intro, editor_note, cfp_text, editor_identity_id, status,
+        submission_deadline, expected_publish_at, submissions_base, pages, cover_colors_json, sort_order, created_at, updated_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      id, issueNo, season, theme, optionalString(body.en, '英文标题', 120) || 'CALL FOR PAPERS',
+      optionalString(body.intro, '简介', 2000) || '', optionalString(body.editorNote, '编者序', 5000) || '',
+      optionalString(body.cfpText, '征稿要求', 5000) || '', editor, status, deadline, expected,
+      Number(body.submissionsBase) || 0, Number(body.pages) || null, JSON.stringify(colors), maxSort + 1, now, now
+    );
+    addAudit(admin, '新建季刊', 'journal', id, `${season} · ${theme}`, null, { issueNo, season, theme, status, deadline, expected }, null, ctx.req);
+    return sendJson(ctx.res, 201, { ok: true, journalId: id, issueNo, status });
+  });
+
+  router.add('PATCH', '/api/admin/journals/:id', async (ctx) => {
+    const admin = requireAdmin(ctx.req);
+    requirePermission(admin, 'journal.write');
+    const row = db.prepare('SELECT * FROM journals WHERE id=? AND deleted_at IS NULL').get(ctx.params.id);
+    if (!row) throw new AppError(404, 'journal_not_found', '季刊不存在');
+    const body = await readJsonBody(ctx.req);
+    const pickStr = (key, fallback, label, min, max) => body[key] === undefined ? fallback : (body[key] == null ? null : requireString(body[key], label, min, max));
+    const season = pickStr('season', row.season, '季刊名称', 2, 120);
+    const theme = pickStr('theme', row.theme, '主题', 2, 120);
+    const issueNo = pickStr('issueNo', row.issue_no, '期号', 1, 40) || row.issue_no;
+    if (issueNo !== row.issue_no && db.prepare('SELECT 1 FROM journals WHERE issue_no=? AND id<>?').get(issueNo, row.id)) throw new AppError(409, 'issue_exists', '期号已存在');
+    const nextStatus = body.status == null ? row.status : String(body.status);
+    if (!['cfp','editing','published','archived'].includes(nextStatus)) throw new AppError(422, 'validation_error', '季刊状态不合法');
+    if (nextStatus === 'cfp' && row.status !== 'cfp' && db.prepare("SELECT 1 FROM journals WHERE status='cfp' AND deleted_at IS NULL AND id<>?").get(row.id)) {
+      throw new AppError(422, 'cfp_exists', '已经有征稿中的期目；请先归档或调整原征稿');
+    }
+    const deadline = body.submissionDeadline === undefined ? row.submission_deadline : parseDateInput(body.submissionDeadline);
+    const expected = body.expectedPublishAt === undefined ? row.expected_publish_at : parseDateInput(body.expectedPublishAt);
+    let editor = body.editorIdentityId === undefined ? row.editor_identity_id : optionalString(body.editorIdentityId, '主编身份', 120);
+    if (editor && !db.prepare('SELECT 1 FROM identities WHERE id=? AND deleted_at IS NULL').get(editor)) throw new AppError(422, 'invalid_editor', '主编身份不存在');
+    if (!editor) editor = row.editor_identity_id;
+    const intro = body.intro === undefined ? row.intro : (optionalString(body.intro, '简介', 2000) || '');
+    const editorNote = body.editorNote === undefined ? row.editor_note : (optionalString(body.editorNote, '编者序', 5000) || '');
+    const cfpText = body.cfpText === undefined ? row.cfp_text : (optionalString(body.cfpText, '征稿要求', 5000) || '');
+    const en = body.en === undefined ? row.en : (optionalString(body.en, '英文标题', 120) || 'CALL FOR PAPERS');
+    const pages = body.pages === undefined ? row.pages : (Number(body.pages) || null);
+    const submissionsBase = body.submissionsBase === undefined ? row.submissions_base : (Number(body.submissionsBase) || 0);
+    const colors = Array.isArray(body.colors) && body.colors.length === 2 ? body.colors.map(String) : parseJson(row.cover_colors_json, ['#274136','#101a14']);
+    const now = nowIso();
+    const publishing = nextStatus === 'published' && row.status !== 'published';
+    const publishedAt = publishing ? now : row.published_at;
+    transaction(() => {
+      db.prepare(`UPDATE journals SET issue_no=?, season=?, theme=?, en=?, intro=?, editor_note=?, cfp_text=?, editor_identity_id=?,
+          status=?, submission_deadline=?, expected_publish_at=?, submissions_base=?, pages=?, cover_colors_json=?, published_at=?, updated_at=?
+        WHERE id=?`).run(issueNo, season, theme, en, intro, editorNote, cfpText, editor, nextStatus, deadline, expected,
+        submissionsBase, pages, JSON.stringify(colors), publishedAt, now, row.id);
+      if (publishing) journalPublishNotify({ ...row, ...{ id: row.id, season, theme, issue_no: issueNo } });
+      addAudit(admin, publishing ? '发布季刊' : '编辑季刊', 'journal', row.id, `${season} · ${theme}`,
+        { issueNo: row.issue_no, season: row.season, theme: row.theme, status: row.status, pages: row.pages },
+        { issueNo, season, theme, status: nextStatus, pages, publishing }, null, ctx.req);
+    });
+    return sendJson(ctx.res, 200, { ok: true, journalId: row.id, status: nextStatus });
+  });
+
+  router.add('POST', '/api/admin/journals/:id/submissions/:submissionId/review', async (ctx) => {
+    const admin = requireAdmin(ctx.req);
+    requirePermission(admin, 'journal.write');
+    const body = await readJsonBody(ctx.req);
+    const action = String(body.action || '');
+    if (!['accept','reject'].includes(action)) throw new AppError(422, 'validation_error', '审稿动作不合法');
+    const journal = db.prepare('SELECT * FROM journals WHERE id=? AND deleted_at IS NULL').get(ctx.params.id);
+    if (!journal) throw new AppError(404, 'journal_not_found', '季刊不存在');
+    const sub = db.prepare(`SELECT js.*, a.title AS article_title, a.status AS article_status, a.article_no,
+        i.owner_id AS owner_user_id, i.name AS author_name
+      FROM journal_submissions js JOIN articles a ON a.id=js.article_id JOIN identities i ON i.id=a.author_identity_id
+      WHERE js.id=? AND js.journal_id=?`).get(ctx.params.submissionId, journal.id);
+    if (!sub) throw new AppError(404, 'submission_not_found', '应征稿件不存在');
+    if (['accepted','rejected'].includes(sub.status)) throw new AppError(422, 'submission_closed', '这篇应征稿已经处理完毕');
+    const note = optionalString(body.note, '审稿意见', 1000) || '';
+    const now = nowIso();
+    if (action === 'accept') {
+      if (sub.article_status !== 'published') throw new AppError(422, 'not_published', '文章尚未通过常规审核，不能收录季刊');
+      if (!['cfp','editing'].includes(journal.status)) throw new AppError(422, 'journal_closed', '只有征稿中或编校中的季刊可以收录文章');
+      const existing = db.prepare(`SELECT ja.journal_id, j.season FROM journal_articles ja JOIN journals j ON j.id=ja.journal_id WHERE ja.article_id=?`).get(sub.article_id);
+      if (existing) throw new AppError(existing.journal_id === journal.id ? 422 : 409, 'already_in_journal', `这篇文章已被 ${existing.season} 收录`);
+      const position = db.prepare('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM journal_articles WHERE journal_id=?').get(journal.id).n;
+      transaction(() => {
+        db.prepare('INSERT INTO journal_articles(journal_id, article_id, position, added_at) VALUES(?,?,?,?)').run(journal.id, sub.article_id, position, now);
+        db.prepare(`UPDATE journal_submissions SET status='accepted', reviewed_by_admin_id=?, reviewed_at=?, review_reason=?, updated_at=? WHERE id=?`)
+          .run(admin.id, now, note || null, now, sub.id);
+        db.prepare(`UPDATE journal_submissions SET status='rejected', reviewed_by_admin_id=?, reviewed_at=?, review_reason=?, updated_at=?
+          WHERE article_id=? AND id<>? AND status IN ('pending','submitted')`).run(admin.id, now, '已入选其他季刊', now, sub.article_id, sub.id);
+        notify(sub.submitted_by_user_id || sub.owner_user_id, '季刊', `《${sub.article_title}》已入选《${journal.theme}》`,
+          `${journal.season} 编辑部已收录你的文章。${note ? '审稿意见：' + note : ''}`, `journal.html?id=${journal.id}`);
+        addAudit(admin, '季刊收录', 'journal_submission', sub.id, sub.article_title, { status: sub.status },
+          { status: 'accepted', journalId: journal.id, position }, note, ctx.req);
+      });
+      return sendJson(ctx.res, 200, { ok: true, status: 'accepted', articleId: sub.article_id, journalId: journal.id });
+    }
+    transaction(() => {
+      db.prepare(`UPDATE journal_submissions SET status='rejected', reviewed_by_admin_id=?, reviewed_at=?, review_reason=?, updated_at=? WHERE id=?`)
+        .run(admin.id, now, note || null, now, sub.id);
+      notify(sub.submitted_by_user_id || sub.owner_user_id, '季刊', `《${sub.article_title}》本期未入选`, `${journal.season} 编辑部本期未收录这篇文章。${note ? '审稿意见：' + note : ''}`, 'journals.html');
+      addAudit(admin, '季刊退稿', 'journal_submission', sub.id, sub.article_title, { status: sub.status }, { status: 'rejected', journalId: journal.id }, note, ctx.req);
+    });
+    return sendJson(ctx.res, 200, { ok: true, status: 'rejected', articleId: sub.article_id, journalId: journal.id });
   });
 }
 

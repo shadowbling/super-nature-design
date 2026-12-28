@@ -203,13 +203,29 @@
   }
 
   function renderJournals() {
+    const server = !!SN.adminServerMode;
+    const all = server ? (admin.journals || []) : (d.journals || []);
+    const currentCall = server ? admin.currentCall : d.currentCall;
+    const submissions = server ? (admin.journalSubmissions || []) : [];
+    const published = all.filter((j) => !j.status || j.status === 'published' || j.status === 'archived');
+    const latest = published.find((j) => !j.status || j.status === 'published') || published[0];
+    const statusBadge = (j) => {
+      const status = j.status || 'published';
+      const label = j.statusLabel || (status === 'cfp' ? '征稿中' : status === 'editing' ? '编校中' : status === 'archived' ? '已归档' : '已发布');
+      const cls = status === 'cfp' ? 'badge badge--gold' : status === 'published' ? 'badge badge--pine' : 'badge badge--ink';
+      return `<span class="${cls}">${SN.esc(label)}</span>`;
+    };
+    const currentSubs = submissions.filter((s) => !currentCall || s.journalId === currentCall.id);
+    const submissionsHtml = currentSubs.length ? `<div class="a-table table-wrap"><table class="table"><thead><tr><th>稿件</th><th>作者</th><th>状态</th><th>应征时间</th><th class="actions">操作</th></tr></thead><tbody>${currentSubs.map((s) => `<tr><td><span class="strong">${SN.esc(s.title)}</span><span class="sub">${SN.esc(s.articleNo || '')} · ${SN.esc(s.zone || '')} 区${s.note ? ' · ' + SN.esc(s.note) : ''}</span></td><td>${SN.esc(s.author)}</td><td>${s.articleStatus === 'published' ? '<span class="badge badge--pine">文章已过审</span>' : '<span class="badge badge--ink">文章待审核</span>'} <span class="status">${SN.esc(s.statusLabel || s.status)}</span></td><td class="mono" style="font-size:9px;color:var(--ink-4)">${SN.esc(String(s.createdAt || '').slice(0, 10))}</td><td class="actions">${['pending','submitted'].includes(s.status) ? `${s.articleStatus === 'published' ? `<button class="btn btn--sm" type="button" data-submission-review="accept" data-submission-id="${SN.esc(s.id)}">收录</button>` : ''}<button class="btn btn--quiet btn--sm" type="button" data-submission-review="reject" data-submission-id="${SN.esc(s.id)}">不收录</button>` : '<span class="tiny muted">已处理</span>'}</td></tr>`).join('')}</tbody></table></div>` : SN.empty('当前没有应征记录', '作者在文章中勾选应征，或文章通过常规审核后，会出现在这里。');
     return `${pageHead(`<button class="btn btn--ghost btn--sm" data-export>${SN.icon('download')}导出目录</button><button class="btn btn--sm" data-new-issue>${SN.icon('plus')}新建期目</button>`)}
       <div class="dash-grid" style="grid-template-columns:1.3fr .7fr">
-        ${card('当前征稿', '2027 春季刊 · 传承与误读', `<div class="row-between"><div><h3 style="font-size:22px;margin-bottom:6px">传承与误读</h3><p class="small muted" style="max-width:52ch;line-height:1.8">${SN.esc(d.currentCall.intro)}</p><div class="row" style="margin-top:12px"><span class="status status--ok">征稿中</span><span class="tiny muted">截止 ${d.currentCall.deadline}</span><span class="tiny muted">剩余 ${d.currentCall.daysLeft} 天</span></div></div><div style="text-align:right"><div class="kpi__num" style="font-size:38px">186</div><div class="tiny muted">篇应征</div></div></div><div class="progress" style="margin-top:16px"><span style="width:62%"></span></div>`, `<a class="text-link" href="review.html">查看应征 ${SN.icon('arrow')}</a>`, false)}
-        ${card('本期收录', '2026 冬季刊 · 边界与代价', `<div class="row" style="gap:14px"><div style="width:108px;flex:none">${SN.cover(d.journals[0])}</div><div><div class="status status--ok">已发布</div><p class="small muted" style="margin-top:8px;line-height:1.8">6 篇文章 · 208 页 · 编辑 ${d.journals[0].editor}</p><a class="text-link" href="../journal.html?id=${d.journals[0].id}" style="margin-top:8px">查看前台 ${SN.icon('arrow')}</a></div></div>`, '', false)}
+        ${currentCall ? card('当前征稿', `${SN.esc(currentCall.season)} · ${SN.esc(currentCall.theme)}`, `<div class="row-between"><div><h3 style="font-size:22px;margin-bottom:6px">${SN.esc(currentCall.theme)}</h3><p class="small muted" style="max-width:52ch;line-height:1.8">${SN.esc(currentCall.intro)}</p><div class="row" style="margin-top:12px">${statusBadge({ status: 'cfp' })}<span class="tiny muted">截止 ${SN.esc(currentCall.deadline || '待定')}</span><span class="tiny muted">${currentCall.daysLeft != null ? '剩余 ' + currentCall.daysLeft + ' 天' : '征稿中'}</span></div></div><div style="text-align:right"><div class="kpi__num" style="font-size:38px">${currentCall.submitted}</div><div class="tiny muted">篇应征</div></div></div>`, '', false) : card('当前征稿', '没有征稿中的期目', `<p class="small muted" style="line-height:1.85">当前没有征稿中的季刊。可以新建一个编校中的期目，或把某个期目调整为“征稿中”。</p>`, '', false)}
+        ${latest ? card('本期收录', `${SN.esc(latest.season)} · ${SN.esc(latest.theme)}`, `<div class="row" style="gap:14px"><div style="width:108px;flex:none">${SN.cover(latest)}</div><div>${statusBadge(latest)}<p class="small muted" style="margin-top:8px;line-height:1.8">${latest.articles.length} 篇文章 · ${latest.pages} 页 · 编辑 ${SN.esc(latest.editor || '编辑部')}</p><a class="text-link" href="../journal.html?id=${latest.id}" style="margin-top:8px">查看前台 ${SN.icon('arrow')}</a></div></div>`, '', false) : card('本期收录', '尚无已发布季刊', `<p class="small muted" style="line-height:1.85">还没有已发布的季刊，新期目会先出现在下方列表中。</p>`, '', false)}
       </div>
       <div style="height:12px"></div>
-      ${card('全部期目', '按出刊时间倒序', `<div class="admin-issue-grid">${d.journals.map((j) => `<div class="admin-issue-card"><div style="width:92px;flex:none">${SN.cover(j)}</div><div><div class="row" style="gap:6px;margin-bottom:5px"><span class="badge badge--pine">已发布</span><span class="tiny muted">${SN.date(j.date)}</span></div><h3 style="font-size:15px;margin-bottom:4px">${SN.esc(j.season)}</h3><p class="tiny muted" style="line-height:1.6">${SN.esc(j.theme)} · ${j.articles.length} 篇 · ${j.pages} 页</p><div class="row" style="margin-top:10px"><button class="btn btn--quiet btn--sm" data-issue-edit>编辑</button><a class="btn btn--quiet btn--sm" href="../journal.html?id=${j.id}">预览</a></div></div></div>`).join('')}</div>`, '', true)}`;
+      ${card('全部期目', '按出刊时间倒序', all.length ? `<div class="admin-issue-grid">${all.map((j) => `<div class="admin-issue-card"><div style="width:92px;flex:none">${SN.cover(j)}</div><div><div class="row" style="gap:6px;margin-bottom:5px">${statusBadge(j)}<span class="tiny muted">${SN.date(j.date)}</span></div><h3 style="font-size:15px;margin-bottom:4px">${SN.esc(j.season)}</h3><p class="tiny muted" style="line-height:1.6">${SN.esc(j.theme)} · ${j.articles.length} 篇 · ${j.pages || 0} 页${j.status === 'cfp' ? ' · 应征 ' + j.submissionTotal : ''}</p><div class="row" style="margin-top:10px"><button class="btn btn--quiet btn--sm" type="button" data-issue-edit="${SN.esc(j.id)}">编辑</button>${j.status === 'published' || !j.status ? `<a class="btn btn--quiet btn--sm" href="../journal.html?id=${j.id}">预览</a>` : ''}</div></div></div>`).join('')}</div>` : SN.empty('还没有季刊', '点击右上角新建一个期目。'), '', true)}
+      <div style="height:12px"></div>
+      ${card('应征稿件', currentCall ? `${SN.esc(currentCall.season)} · ${SN.esc(currentCall.theme)}` : '全部期目应征记录', submissionsHtml, '', true)}`;
   }
 
   function renderScoring() {
@@ -438,6 +454,15 @@
       SN.toast('已恢复默认阈值');
     }));
 
+    SN.qsa('[data-new-issue]').forEach((b) => b.addEventListener('click', () => openJournalEditor(null)));
+    SN.qsa('[data-issue-edit]').forEach((b) => b.addEventListener('click', () => {
+      const item = (admin.journals || []).find((j) => j.id === b.dataset.issueEdit);
+      if (item) openJournalEditor(item);
+    }));
+    SN.qsa('[data-submission-review]').forEach((b) => b.addEventListener('click', () => {
+      const sub = (admin.journalSubmissions || []).find((s) => s.id === b.dataset.submissionId);
+      if (sub) openSubmissionReview(sub, b.dataset.submissionReview);
+    }));
     if (SN._adminDocClick) document.removeEventListener('click', SN._adminDocClick);
     SN._adminDocClick = (e) => {
       if (e.target.closest('[data-sanction-user]')) {
@@ -452,7 +477,6 @@
       if (e.target.closest('[data-refresh]')) SN.toast('队列已刷新');
       if (e.target.closest('[data-bulk]')) SN.toast('已选中 3 篇，批量通过（演示）');
       if (e.target.closest('[data-export]')) SN.toast('导出任务已创建（演示）');
-      if (e.target.closest('[data-new-issue]')) SN.toast('已创建 2027 春季刊草稿（演示）');
       if (e.target.closest('[data-new-article]')) SN.toast('已打开新建文章面板（演示）');
       if (e.target.closest('[data-invite]')) SN.toast('邀请链接已复制（演示）');
     };
@@ -742,6 +766,84 @@
       SN.closeModal();
       renderPage();
       SN.toast(`已新建管理员 ${user ? user.name : id}，初始密码 123456`);
+    });
+  }
+
+  function openJournalEditor(journal) {
+    if (!SN.adminServerMode) { SN.toast('季刊编辑需要连接后端'); return; }
+    const editing = !!journal;
+    const j = journal || {};
+    const statusOptions = editing
+      ? [['cfp','征稿中'],['editing','编校中'],['published','已发布'],['archived','已归档']]
+      : [['editing','编校中'],['cfp','征稿中']];
+    const current = j.status || 'editing';
+    SN.openModal(`<p class="eyebrow">${editing ? 'EDIT ISSUE' : 'NEW ISSUE'}</p><h2 style="margin-top:8px">${editing ? '编辑季刊' : '新建期目'}</h2>
+      <p class="m-sub">${editing ? '修改季刊信息与状态。设置为“已发布”后会对全站可见，并通知收录文章的作者。' : '新期目默认先进入编校状态；征稿中与已发布的期目会按状态展示。'}</p>
+      <form class="auth-form" data-journal-form>
+        <div class="form-grid">
+          <div class="field"><label>季刊名称</label><input class="input" id="journal-season" value="${SN.esc(j.season || '')}" placeholder="例如：2027 夏季刊" required></div>
+          <div class="field"><label>期号</label><input class="input" id="journal-issue" value="${SN.esc(j.issue || '')}" placeholder="留空则自动生成"></div>
+          <div class="field"><label>主题</label><input class="input" id="journal-theme" value="${SN.esc(j.theme || '')}" placeholder="例如：失落的城市" required></div>
+          <div class="field"><label>状态</label><select class="select" id="journal-status">${statusOptions.map(([v, l]) => `<option value="${v}"${current === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+          <div class="field"><label>征稿截止</label><input class="input" type="date" id="journal-deadline" value="${SN.esc(j.submissionDeadline || '')}"></div>
+          <div class="field"><label>预计发布时间</label><input class="input" type="date" id="journal-expected" value="${SN.esc(j.expectedPublishAt || '')}"></div>
+        </div>
+        <div class="field"><label>简介</label><textarea class="textarea" id="journal-intro" style="min-height:72px">${SN.esc(j.intro || '')}</textarea></div>
+        <div class="field"><label>征稿要求</label><textarea class="textarea" id="journal-cfp" style="min-height:90px">${SN.esc(j.cfpText || '')}</textarea></div>
+        <div class="field"><label>编者序</label><textarea class="textarea" id="journal-editor-note" style="min-height:90px">${SN.esc(j.editorNote || '')}</textarea></div>
+        <div class="field"><label>页数</label><input class="input" id="journal-pages" type="number" min="0" value="${SN.esc(j.pages || '')}" placeholder="发布后可填写"></div>
+        <div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn btn--accent" type="submit">${editing ? '保存修改' : '新建期目'}</button></div>
+      </form>`);
+    const form = SN.qs('[data-journal-form]');
+    if (!form) return;
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const payload = {
+        season: (document.getElementById('journal-season').value || '').trim(),
+        theme: (document.getElementById('journal-theme').value || '').trim(),
+        issueNo: (document.getElementById('journal-issue').value || '').trim(),
+        status: document.getElementById('journal-status').value,
+        submissionDeadline: document.getElementById('journal-deadline').value || null,
+        expectedPublishAt: document.getElementById('journal-expected').value || null,
+        intro: document.getElementById('journal-intro').value || '',
+        cfpText: document.getElementById('journal-cfp').value || '',
+        editorNote: document.getElementById('journal-editor-note').value || '',
+        pages: document.getElementById('journal-pages').value ? Number(document.getElementById('journal-pages').value) : null
+      };
+      if (!payload.season || !payload.theme) { SN.toast('请填写季刊名称与主题'); return; }
+      const btn = form.querySelector('button[type="submit"]');
+      if (btn) btn.disabled = true;
+      try {
+        if (editing) await SN.adminApi.patch('/api/admin/journals/' + encodeURIComponent(j.id), payload);
+        else await SN.adminApi.post('/api/admin/journals', payload);
+        SN.closeModal();
+        SN.toast(editing ? '季刊信息已保存' : '期目已创建');
+        setTimeout(() => location.reload(), 400);
+      } catch (error) {
+        if (btn) btn.disabled = false;
+        SN.toast(error.message || '保存失败');
+      }
+    });
+  }
+
+  function openSubmissionReview(submission, action) {
+    if (!SN.adminServerMode) { SN.toast('季刊审稿需要连接后端'); return; }
+    const good = action === 'accept';
+    SN.openModal(`<p class="eyebrow">${good ? 'ACCEPT' : 'REJECT'} SUBMISSION</p><h2 style="margin-top:8px">${good ? '收录这篇文章？' : '不收录这篇文章？'}</h2>
+      <p class="m-sub">${SN.esc(submission.articleNo || '')} · ${SN.esc(submission.author || '')}</p>
+      <div class="notice"><strong>${SN.esc(submission.title || '')}</strong><br>${SN.esc(submission.statusLabel || '')}${submission.note ? ' · ' + SN.esc(submission.note) : ''}</div>
+      <div class="field" style="margin-top:14px"><label>审稿意见（可选，会通知作者）</label><textarea class="textarea" id="submission-note" style="min-height:78px" placeholder="说明收录或不收录的原因。"></textarea></div>
+      <div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn ${good ? 'btn--accent' : ''}" type="button" data-confirm-submission>${good ? '确认收录' : '确认不收录'}</button></div>`);
+    const btn = SN.qs('[data-confirm-submission]');
+    if (!btn) return;
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      try {
+        await SN.adminApi.post('/api/admin/journals/' + encodeURIComponent(submission.journalId) + '/submissions/' + encodeURIComponent(submission.id) + '/review', { action, note: (document.getElementById('submission-note').value || '').trim() });
+        SN.closeModal();
+        SN.toast(good ? '已收录本期季刊' : '已退回这篇应征稿');
+        setTimeout(() => location.reload(), 400);
+      } catch (error) { btn.disabled = false; SN.toast(error.message || '审稿失败'); }
     });
   }
 

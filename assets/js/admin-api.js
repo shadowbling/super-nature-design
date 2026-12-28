@@ -49,5 +49,7 @@
     data.admin = boot.data;
     if (boot.data.articles) data.articles = boot.data.articles;
     if (boot.data.zones) data.zones = boot.data.zones;
+    if (boot.data.journals) data.journals = boot.data.journals;
+    if (boot.data.currentCall !== undefined) data.currentCall = boot.data.currentCall;
   }
 })();

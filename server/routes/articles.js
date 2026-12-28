@@ -260,7 +260,7 @@ function register(router) {
         const cfp = db.prepare("SELECT * FROM journals WHERE status='cfp' AND deleted_at IS NULL ORDER BY sort_order DESC LIMIT 1").get();
         if (cfp) {
           db.prepare(`INSERT OR IGNORE INTO journal_submissions(id, journal_id, article_id, submitted_by_user_id, note, status, created_at, updated_at)
-            VALUES(?,?,?,?,?,?,?,?)`).run(randomId('js_', 8), cfp.id, articleId, user.id, '', 'submitted', now, now);
+            VALUES(?,?,?,?,?,?,?,?)`).run(randomId('js_', 8), cfp.id, articleId, user.id, '', 'pending', now, now);
         }
       }
       db.prepare(`INSERT INTO notifications(id, user_id, kind, title, body, link, from_label, severity, created_at)

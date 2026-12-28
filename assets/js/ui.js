@@ -507,6 +507,7 @@
   SN.openCallModal = function (preselectId) {
     if (!SN.auth.isLoggedIn()) { SN.openLogin('login'); return; }
     const call = SN.data.currentCall;
+    if (!call) { SN.toast('本期征稿暂未开启'); return; }
     const meId = SN.auth.currentUserId();
     const owned = SN.data.articles.filter((a) => {
       if (SN.apiMode && a.statusKey && a.statusKey !== 'published') return false;
@@ -526,7 +527,7 @@
         ${rows ? `<div class="call-pick-list">${rows}</div>` : SN.empty('你还没有可应征的文章', '先写一篇新稿吧。')}
         <div class="row" style="justify-content:space-between;margin-top:16px"><button class="btn btn--ghost" type="button" data-call-new>写一篇新稿</button><button class="btn btn--accent" type="submit">确认应征</button></div>
       </form>
-      <p class="tiny muted" style="margin-top:10px">截稿日期 ${SN.esc(call.deadline)} · 当前已接收 ${call.submitted} 篇稿件审核中</p>`);
+      <p class="tiny muted" style="margin-top:10px">截稿日期 ${call.deadline ? SN.esc(call.deadline) : '待定'} · 当前已接收 ${call.submitted} 篇稿件审核中</p>`);
     const form = SN.qs('[data-call-form]');
     if (!form) return;
     const newBtn = SN.qs('[data-call-new]');

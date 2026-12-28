@@ -434,7 +434,7 @@ function buildSnapshot(viewer) {
     });
   }
 
-  const journals = journalRows.filter((j) => j.status !== 'cfp').map((j) => {
+  const journals = journalRows.filter((j) => j.status === 'published' || j.status === 'archived').map((j) => {
     const editor = j.editor_identity_id ? identityById.get(j.editor_identity_id) : null;
     const articles = (journalArticles.get(j.id) || []).filter((id) => visibleArticleIds.has(id));
     return {

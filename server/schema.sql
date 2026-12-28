@@ -686,3 +686,21 @@ CREATE INDEX IF NOT EXISTS idx_comments_scope_parent ON comments(scope_type, sco
 CREATE INDEX IF NOT EXISTS idx_reports_assignee ON reports(assignee_admin_id, status);
 CREATE INDEX IF NOT EXISTS idx_appeals_assignee ON appeals(handled_by_admin_id, status);
 CREATE INDEX IF NOT EXISTS idx_quality_events_created ON quality_events(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS email_verification_codes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  purpose TEXT NOT NULL CHECK (purpose IN ('register','verify_email','reset_password')),
+  email TEXT NOT NULL,
+  user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+  code_hash TEXT NOT NULL,
+  payload_json TEXT NOT NULL DEFAULT '{}',
+  attempts INTEGER NOT NULL DEFAULT 0,
+  ip TEXT,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  consumed_at TEXT,
+  invalidated_at TEXT
+  );
+CREATE INDEX IF NOT EXISTS idx_email_codes_email ON email_verification_codes(purpose, email, id DESC);
+CREATE INDEX IF NOT EXISTS idx_email_codes_user ON email_verification_codes(user_id, purpose, id DESC);
+CREATE INDEX IF NOT EXISTS idx_email_codes_ip ON email_verification_codes(ip, created_at);

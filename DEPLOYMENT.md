@@ -16,6 +16,7 @@
 | API 反代 | `/www/server/panel/vhost/nginx/supernaturelib-api.inc` | 由同域名 `/api/` 转发到 `127.0.0.1:3002`，上限 40MB |
 | API 日志 | `/www/wwwlogs/supernature-api.log`、宝塔 Node 项目日志 | |
 | 现有旧项目 | `shadow_bling`、`server` | 未修改，继续占用 3000 / 3001 |
+| 邮件推送 | 腾讯云 SES（`ap-hongkong`） | 发信域名 `mail.supernaturelib.com`，发件地址 `Super Nature <no-reply@mail.supernaturelib.com>`；凭据位于 `/www/wwwroot/supernaturelib-api/var/email-config.json` |
 
 Nginx 的 `supernaturelib-api.inc` 被 include 到：
 
@@ -50,7 +51,14 @@ curl -fsSK https://www.supernaturelib.com/api/health
 /www/server/nginx/sbin/nginx -t
 ```
 
-如只更新前台静态文件，把新页面与 `assets/`、`admin/` 复制到 `/www/wwwroot/supernaturelib`，保留 `.well-known`，并确认文件属主为 `www:www`。页面引用静态资源时带有 `?v=20261228r18` 版本查询参数；更新 JS/CSS 后请同步更新这些版本号，避免用户浏览器使用旧缓存。
+如只更新前台静态文件，把新页面与 `assets/`、`admin/` 复制到 `/www/wwwroot/supernaturelib`，保留 `.well-known`，并确认文件属主为 `www:www`。页面引用静态资源时带有 `?v=20261228r19` 版本查询参数；更新 JS/CSS 后请同步更新这些版本号，避免用户浏览器使用旧缓存。
+
+## 邮件服务（腾讯云 SES）
+
+- 腾讯云 SES 已激活，发信域名 `mail.supernaturelib.com` 已验证；DNS 记录位于 DNSPod 的 `supernaturelib.com` 区域，包括 `mail` 的 MX / SPF、`_dmarc.mail` 的 DMARC 与 `qcloudhk2048._domainkey.mail` 的 DKIM。
+- 验证码邮件模板已审核通过；应用通过 SES API（TC3-HMAC-SHA256 签名）发送，不依赖第三方 npm 包。该腾讯云账号为个人新账号，SES SMTP 权限不可用，因此项目不使用 SMTP。
+- API 凭据使用单独的 CAM 子账号 `supernature-ses`（仅 SES 权限）；凭据只写入 `var/email-config.json`，权限 `600`、属主 `www:www`，不得提交到 Git。
+- 部署后检查：用真实邮箱走一次注册验证码和找回密码流程；若发信失败，查看 API 日志中的 `verification email failed` 与 SES 模板审核状态。
 
 ## 数据备份
 
@@ -72,8 +80,8 @@ cp -a var /root/supernature-backup-$(date +%Y%m%d-%H%M%S)
 ## 已知边界
 
 - 目前文章、用户、身份、评论、点赞、收藏、关注、季刊应征/期目与审稿、私信、通知、举报与申诉、用户处罚（警告 / 限流 / 封禁 / 身份冻结）、公告群发、评分规则版本与管理员审核（通过 / 打回 / A 区降区）已写入 SQLite。
-- 关注名单、主页隐私 / 拉黑访问保护、公开收藏夹与分组、管理员角色权限矩阵、自定义角色与管理员改密/重置、拉黑后首页/搜索过滤、季刊折叠或提示配置、拉黑互动拦截与后台拉黑关系管理、联合投稿邀请与接受流程、审计日志检索与超级管理员 CSV / JSON 导出、后台用户强制下线 / 绑定信息修改 / 异常账号标记、主页装饰跨设备同步、账号数据导出与注销、重复账号合并均已接入；邮箱/手机验证仍待继续接入。
-- 设计稿中的邮箱/手机验证、AI 审核与下载水印等尚未实现；相关表结构和 API 预留位后续继续补齐。
+- 关注名单、主页隐私 / 拉黑访问保护、公开收藏夹与分组、管理员角色权限矩阵、自定义角色与管理员改密/重置、拉黑后首页/搜索过滤、季刊折叠或提示配置、拉黑互动拦截与后台拉黑关系管理、联合投稿邀请与接受流程、审计日志检索与超级管理员 CSV / JSON 导出、后台用户强制下线 / 绑定信息修改 / 异常账号标记、主页装饰跨设备同步、账号数据导出与注销、重复账号合并均已接入；邮箱验证与邮箱找回密码已接入。
+- 设计稿中的手机 / 短信验证、AI 审核与下载水印等尚未实现；相关表结构和 API 预留位后续继续补齐。
 - 禁止/限流状态：封禁会立即清除用户会话；限流期间仍可登录、阅读、收藏、举报，但不能投稿、评论、发帖、发私信或应征季刊。身份冻结由 `sanctions.type=freeze_identity` 支持。
 - 管理员密码可通过 `admin-password.js` 修改；前台用户可在设置页修改自己的密码。
 

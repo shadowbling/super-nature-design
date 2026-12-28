@@ -113,6 +113,86 @@
     });
   }
 
+  function openEmailVerifyModal() {
+    if (!SN.apiMode) { SN.toast('邮箱验证需要连接后端'); return; }
+    const me = SN.auth.user();
+    if (!me) { SN.openLogin('login'); return; }
+    const hasVerified = !!me.emailVerifiedAt;
+    const initialEmail = me.email && !hasVerified ? me.email : '';
+    const currentLabel = me.email
+      ? `${SN.esc(me.email)} <span class="badge ${hasVerified ? 'badge--pine' : 'badge--gold'}">${hasVerified ? '已验证' : '未验证'}</span>`
+      : '未绑定';
+    SN.openModal(`<p class="eyebrow">EMAIL VERIFICATION</p><h2>${hasVerified ? '修改安全邮箱' : '验证安全邮箱'}</h2>
+      <p class="m-sub">验证码会发送到新的安全邮箱。确认后邮箱会被更新，并用于登录、找回密码与安全通知。</p>
+      <p class="small muted">当前邮箱：${currentLabel}</p>
+      <form class="auth-form" data-email-verify-form>
+        <div class="field"><label>安全邮箱 <span class="tiny muted">（必填）</span></label><input class="input" name="email" type="email" value="${SN.esc(initialEmail)}" placeholder="输入要验证或更换的邮箱地址" autocomplete="email" required></div>
+        <div class="field"><label>当前密码</label><input class="input" name="password" type="password" placeholder="用于确认身份" autocomplete="current-password" required></div>
+        <div class="field"><label>邮箱验证码</label><div class="row" style="gap:8px;align-items:center"><input class="input" name="code" type="text" inputmode="numeric" maxlength="6" placeholder="6 位数字" autocomplete="one-time-code" style="flex:1"><button class="btn btn--ghost btn--sm" type="button" data-email-send style="white-space:nowrap">发送验证码</button></div><span class="hint" data-email-hint>验证码 10 分钟内有效。</span></div>
+        <p class="tiny" data-email-info style="color:var(--ok); margin:0 0 8px; min-height:16px"></p>
+        <p class="tiny" data-email-error style="color:var(--accent); margin:0 0 8px; min-height:16px"></p>
+        <div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn btn--accent" type="submit">验证并更新邮箱</button></div>
+      </form>`);
+    const form = SN.qs('[data-email-verify-form]');
+    if (!form) return;
+    const sendButton = form.querySelector('[data-email-send]');
+    const emailInput = form.querySelector('[name="email"]');
+    const passwordInput = form.querySelector('[name="password"]');
+    const info = form.querySelector('[data-email-info]');
+    const err = form.querySelector('[data-email-error]');
+    const showInfo = (msg) => { if (info) info.textContent = msg || ''; };
+    const showError = (msg) => { if (err) err.textContent = msg || ''; };
+    if (sendButton) sendButton.addEventListener('click', async () => {
+      showError('');
+      const email = String(emailInput.value || '').trim().toLowerCase();
+      const password = String(passwordInput.value || '');
+      if (!email) { showError('请输入安全邮箱'); return; }
+      if (!password) { showError('请输入当前密码'); return; }
+      if (hasVerified && email === String(me.email || '').toLowerCase()) { showError('该邮箱已经完成验证，请输入新的邮箱地址'); return; }
+      const label = sendButton.textContent;
+      sendButton.disabled = true;
+      sendButton.textContent = '发送中…';
+      try {
+        const res = await SN.api.post('/api/auth/email/request-code', { email, password });
+        emailInput.disabled = true;
+        passwordInput.disabled = true;
+        SN.startCooldown(sendButton, res.resendAfterSeconds || 60, '重新发送验证码');
+        showInfo('验证码已发送至 ' + email + '，请查收。');
+        const codeInput = form.querySelector('[name="code"]');
+        if (codeInput) codeInput.focus();
+      } catch (error) {
+        sendButton.disabled = false;
+        sendButton.textContent = label;
+        if (error.code === 'code_too_soon' && error.details && error.details.retryAfter) {
+          SN.startCooldown(sendButton, error.details.retryAfter, '重新发送验证码');
+        }
+        showError(error.message || '验证码发送失败，请稍后重试');
+      }
+    });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      showError('');
+      const email = String(emailInput.value || '').trim().toLowerCase();
+      const code = String(form.querySelector('[name="code"]').value || '').trim();
+      if (!email) { showError('请输入安全邮箱'); return; }
+      if (!/^[0-9]{6}$/.test(code)) { showError('请输入 6 位邮箱验证码'); return; }
+      const btn = form.querySelector('button[type="submit"]');
+      btn.disabled = true;
+      btn.dataset.label = btn.textContent;
+      btn.textContent = '验证中…';
+      try {
+        await SN.api.post('/api/auth/email/verify', { email, code });
+        SN.closeModal();
+        SN.toast('邮箱已验证');
+        setTimeout(() => location.reload(), 450);
+      } catch (error) {
+        btn.disabled = false;
+        btn.textContent = btn.dataset.label || '验证并更新邮箱';
+        showError(error.message || '验证失败，请稍后重试');
+      }
+    });
+  }
+
   async function loadBlockedUsers() {
     const mount = document.getElementById('settings-block-list');
     if (!mount) return;
@@ -171,7 +251,7 @@
               <div class="field"><label>昵称</label><input class="input" id="set-nickname" value="${SN.esc(me.name)}"></div>
               <div class="field"><label>用户名 / Handle</label><input class="input" value="${SN.esc(me.handle || '')}" disabled><span class="hint">用于个人主页地址；当前版本暂不支持修改 Handle。</span></div>
               <div class="field full"><label>个人简介</label><textarea class="textarea" id="set-bio">${SN.esc(me.bio || '')}</textarea></div>
-              <div class="field"><label>邮箱</label><input class="input" value="${SN.esc(me.email || '')}" disabled><span class="hint">仅用于登录与安全通知，不公开展示。</span></div>
+              <div class="field"><label>安全邮箱</label><div class="row-between" style="gap:10px;align-items:center;min-height:38px"><div style="min-width:0"><strong style="overflow-wrap:anywhere">${me.email ? SN.esc(me.email) : '未绑定'}</strong>${me.email ? ` <span class="badge ${me.emailVerifiedAt ? 'badge--pine' : 'badge--gold'}">${me.emailVerifiedAt ? '已验证' : '未验证'}</span>` : ''}</div><button class="btn btn--ghost btn--sm" type="button" data-verify-email>${me.email ? (me.emailVerifiedAt ? '修改邮箱' : '验证邮箱') : '绑定邮箱'}</button></div><span class="hint">仅用于登录、找回密码与安全通知，不公开展示。</span></div>
               <div class="field"><label>常用分区</label><select class="select"><option>A 区 · 严肃文献</option><option>C 区 · 设定分享</option><option>B 区 · 指点江山</option></select></div>
             </div>
           </section>
@@ -259,6 +339,7 @@
       finally { b.disabled = false; }
     }));
     SN.qsa('[data-open-appeal]').forEach((b) => b.addEventListener('click', openAppealModal));
+    SN.qsa('[data-verify-email]').forEach((b) => b.addEventListener('click', openEmailVerifyModal));
     SN.qsa('[data-export-me]').forEach((b) => b.addEventListener('click', openExportDataModal));
     SN.qsa('[data-delete-me]').forEach((b) => b.addEventListener('click', openDeleteAccountModal));
     SN.qsa('[data-save]').forEach((b) => b.addEventListener('click', async () => {

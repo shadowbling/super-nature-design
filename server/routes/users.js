@@ -258,6 +258,7 @@ function register(router) {
         if (reaction.type === 'like') db.prepare('UPDATE posts SET like_count=CASE WHEN like_count>0 THEN like_count-1 ELSE 0 END WHERE id=?').run(reaction.post_id);
       }
       db.prepare('DELETE FROM post_reactions WHERE user_id=?').run(user.id);
+      db.prepare('DELETE FROM email_verification_codes WHERE user_id=? OR (email IS NOT NULL AND lower(email)=lower(?))').run(user.id, user.email || '');
       const removedCounts = {
         articleReactions: articleReactions.length,
         commentReactions: commentReactionRows.length,

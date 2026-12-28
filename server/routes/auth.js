@@ -1,15 +1,19 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const { db, nowIso, randomId } = require('../db');
+const { db, nowIso, randomId, transaction } = require('../db');
 const {
   AppError, requireString, optionalString, sendJson, readJsonBody, clientIp
 } = require('../http');
 const {
   hashPassword, verifyPassword, startUserSession, clearUserSession,
   startAdminSession, clearAdminSession, recordUserLogin, recordAdminLogin,
-  currentUser, currentAdmin, adminPermissions, sessionToken, USER_COOKIE, ADMIN_COOKIE, hashToken, expireSanctionsForUser
+  requireUser, currentUser, currentAdmin, adminPermissions, sessionToken, USER_COOKIE, ADMIN_COOKIE, hashToken, expireSanctionsForUser
 } = require('../auth');
+const {
+  normalizeEmail, requireValidEmail, issueCode, checkCode, consumeCode, invalidateCode,
+  sendVerificationCodeEmail, CODE_TTL_MINUTES, RESEND_SECONDS
+} = require('../verification');
 const { buildSnapshot, parseJson } = require('../domain');
 
 function uniqueUserField(field, value, exceptId) {
@@ -27,24 +31,55 @@ function adminJson(admin) {
 }
 
 function register(router) {
-  router.add('POST', '/api/auth/register', async (ctx) => {
+  async function deliverCode({ issued, purposeLabel, subject }) {
+    try {
+      await sendVerificationCodeEmail({
+        email: issued.email, code: issued.code, purposeLabel, subject
+      });
+      return true;
+    } catch (error) {
+      invalidateCode(issued.id);
+      console.error('verification email failed:', error.code || '', error.providerCode || '', error.message || '');
+      if (error.code === 'email_not_configured' || error.code === 'email_template_not_configured') throw error;
+      throw new AppError(503, 'email_send_failed', '验证码发送失败，请稍后重试');
+    }
+  }
+
+  router.add('POST', '/api/auth/register/request-code', async (ctx) => {
     const body = await readJsonBody(ctx.req);
     const nickname = requireString(body.nickname, '昵称', 2, 24);
     const password = requireString(body.password, '密码', 6, 128);
     if (body.passwordConfirm != null && String(body.passwordConfirm) !== String(body.password)) {
       throw new AppError(422, 'password_mismatch', '两次输入的密码不一致');
     }
-    const email = optionalString(body.email, '邮箱', 120).toLowerCase() || null;
+    const email = requireValidEmail(requireString(body.email, '邮箱', 1, 120));
     const phone = optionalString(body.phone, '手机号', 32) || null;
-    if (!email && !phone) {
-      // The design allows offline-test accounts, but a real account should bind a contact.
-      // Keep the contact optional until the email/SMS provider is configured.
-    }
-    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new AppError(422, 'invalid_email', '邮箱格式不正确');
     if (phone && !/^[0-9+\-() ]{5,32}$/.test(phone)) throw new AppError(422, 'invalid_phone', '手机号格式不正确');
     uniqueUserField('nickname', nickname);
-    if (email) uniqueUserField('email', email);
+    uniqueUserField('email', email);
     if (phone) uniqueUserField('phone', phone);
+    const issued = issueCode({
+      purpose: 'register', email,
+      payload: { nickname, passwordHash: hashPassword(password), phone },
+      ip: clientIp(ctx.req)
+    });
+    await deliverCode({ issued, purposeLabel: '注册账号', subject: 'Super Nature 注册账号验证码' });
+    return sendJson(ctx.res, 200, {
+      ok: true, email: issued.email, expiresAt: issued.expiresAt,
+      expiresInSeconds: CODE_TTL_MINUTES * 60, resendAfterSeconds: RESEND_SECONDS,
+      message: '验证码已发送至邮箱，请查收'
+    });
+  });
+
+  router.add('POST', '/api/auth/register', async (ctx) => {
+    const body = await readJsonBody(ctx.req);
+    const email = requireValidEmail(requireString(body.email, '邮箱', 1, 120));
+    const code = requireString(body.code, '邮箱验证码', 1, 12);
+    const record = checkCode({ purpose: 'register', email, code });
+    const payload = parseJson(record.payload_json, {});
+    const nickname = requireString(payload.nickname, '昵称', 2, 24);
+    const phone = payload.phone ? String(payload.phone).slice(0, 32) : null;
+    if (!payload.passwordHash) throw new AppError(422, 'code_invalid', '注册信息已失效，请重新获取验证码');
 
     let id;
     do { id = randomId('u_', 6); } while (db.prepare('SELECT 1 FROM users WHERE id=?').get(id));
@@ -54,22 +89,101 @@ function register(router) {
     }
     const now = nowIso();
     const color = ['c1','c2','c3','c4','c5','c6','c7','c8','c9'][crypto.randomInt(9)];
-    db.prepare(`INSERT INTO users(id, handle, nickname, email, phone, password_hash, avatar, color, bio, role_label, status,
-        privacy_json, settings_json, titles_json, followers_base, following_base, works_base, joined_at, created_at, updated_at)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
-      id, handle, nickname, email, phone, hashPassword(password), String(nickname).slice(0, 1), color,
-      '', '读者', 'active', JSON.stringify({ show_favorites: true, show_following: true, hide_profile: false }),
-      '{}', '[]', 0, 0, 0, now, now, now
-    );
-    const selfId = randomId('i_', 6);
-    db.prepare(`INSERT INTO identities(id, owner_id, name, kind, bio, avatar, color, role_label, works_base, joined_at, created_at, updated_at)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(
-      selfId, id, nickname, 'self', '', String(nickname).slice(0, 1), color, '本尊', 0, now, now, now
-    );
+    transaction(() => {
+      uniqueUserField('nickname', nickname);
+      uniqueUserField('email', email);
+      if (phone) uniqueUserField('phone', phone);
+      consumeCode(record);
+      db.prepare(`INSERT INTO users(id, handle, nickname, email, phone, password_hash, avatar, color, bio, role_label, status,
+          email_verified_at, privacy_json, settings_json, titles_json, followers_base, following_base, works_base, joined_at, created_at, updated_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+        id, handle, nickname, email, phone, payload.passwordHash, String(nickname).slice(0, 1), color,
+        '', '读者', 'active', now, JSON.stringify({ show_favorites: true, show_following: true, hide_profile: false }),
+        '{}', '[]', 0, 0, 0, now, now, now
+      );
+      const selfId = randomId('i_', 6);
+      db.prepare(`INSERT INTO identities(id, owner_id, name, kind, bio, avatar, color, role_label, works_base, joined_at, created_at, updated_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+        selfId, id, nickname, 'self', '', String(nickname).slice(0, 1), color, '本尊', 0, now, now, now
+      );
+    });
     startUserSession(ctx.req, ctx.res, id);
-    recordUserLogin(ctx.req, { userId: id, account: nickname, success: true, reason: '注册后自动登录' });
+    recordUserLogin(ctx.req, { userId: id, account: nickname, success: true, reason: '注册并完成邮箱验证' });
     const user = db.prepare('SELECT * FROM users WHERE id=?').get(id);
     return sendJson(ctx.res, 201, { user: buildSnapshot(user).auth.user });
+  });
+
+  router.add('POST', '/api/auth/email/request-code', async (ctx) => {
+    const user = requireUser(ctx.req);
+    const body = await readJsonBody(ctx.req);
+    const password = requireString(body.password, '当前密码', 1, 128);
+    if (!verifyPassword(password, user.password_hash)) throw new AppError(403, 'wrong_password', '当前密码不正确');
+    const target = requireValidEmail(requireString(body.email, '邮箱', 1, 120));
+    if (normalizeEmail(user.email) === target && user.email_verified_at) {
+      throw new AppError(422, 'email_already_verified', '该邮箱已经完成验证');
+    }
+    uniqueUserField('email', target, user.id);
+    const issued = issueCode({
+      purpose: 'verify_email', email: target, userId: user.id, ip: clientIp(ctx.req)
+    });
+    await deliverCode({ issued, purposeLabel: '邮箱验证', subject: 'Super Nature 邮箱验证码' });
+    return sendJson(ctx.res, 200, {
+      ok: true, email: issued.email, expiresAt: issued.expiresAt,
+      expiresInSeconds: CODE_TTL_MINUTES * 60, resendAfterSeconds: RESEND_SECONDS,
+      message: '验证码已发送至邮箱，请查收'
+    });
+  });
+
+  router.add('POST', '/api/auth/email/verify', async (ctx) => {
+    const user = requireUser(ctx.req);
+    const body = await readJsonBody(ctx.req);
+    const target = requireValidEmail(requireString(body.email, '邮箱', 1, 120));
+    const code = requireString(body.code, '邮箱验证码', 1, 12);
+    const record = checkCode({ purpose: 'verify_email', email: target, code });
+    if (record.user_id !== user.id) throw new AppError(422, 'code_invalid', '验证码无效或已过期，请重新获取');
+    uniqueUserField('email', target, user.id);
+    const now = nowIso();
+    transaction(() => {
+      uniqueUserField('email', target, user.id);
+      consumeCode(record);
+      db.prepare('UPDATE users SET email=?, email_verified_at=?, updated_at=? WHERE id=?').run(target, now, now, user.id);
+    });
+    return sendJson(ctx.res, 200, { ok: true, email: target, emailVerifiedAt: now });
+  });
+
+  router.add('POST', '/api/auth/password-reset/request', async (ctx) => {
+    const body = await readJsonBody(ctx.req);
+    const email = requireValidEmail(requireString(body.email, '邮箱', 1, 120));
+    const user = db.prepare('SELECT * FROM users WHERE lower(email)=lower(?) AND deleted_at IS NULL').get(email);
+    if (user && user.email_verified_at) {
+      const issued = issueCode({ purpose: 'reset_password', email, userId: user.id, ip: clientIp(ctx.req) });
+      await deliverCode({ issued, purposeLabel: '重置密码', subject: 'Super Nature 重置密码验证码' });
+    }
+    return sendJson(ctx.res, 200, {
+      ok: true, message: '如果该邮箱已注册并完成验证，我们已发送重置密码验证码。',
+      expiresInSeconds: CODE_TTL_MINUTES * 60, resendAfterSeconds: RESEND_SECONDS
+    });
+  });
+
+  router.add('POST', '/api/auth/password-reset/confirm', async (ctx) => {
+    const body = await readJsonBody(ctx.req);
+    const email = requireValidEmail(requireString(body.email, '邮箱', 1, 120));
+    const code = requireString(body.code, '邮箱验证码', 1, 12);
+    const newPassword = requireString(body.newPassword, '新密码', 8, 128);
+    if (body.confirmPassword != null && String(body.confirmPassword) !== String(newPassword)) {
+      throw new AppError(422, 'password_mismatch', '两次输入的新密码不一致');
+    }
+    const user = db.prepare('SELECT * FROM users WHERE lower(email)=lower(?) AND deleted_at IS NULL').get(email);
+    if (!user || !user.email_verified_at) throw new AppError(422, 'code_invalid', '验证码无效或已过期，请重新获取');
+    const record = checkCode({ purpose: 'reset_password', email, code });
+    if (record.user_id && record.user_id !== user.id) throw new AppError(422, 'code_invalid', '验证码无效或已过期，请重新获取');
+    const now = nowIso();
+    transaction(() => {
+      consumeCode(record);
+      db.prepare('UPDATE users SET password_hash=?, updated_at=? WHERE id=?').run(hashPassword(newPassword), now, user.id);
+      db.prepare('DELETE FROM user_sessions WHERE user_id=?').run(user.id);
+    });
+    return sendJson(ctx.res, 200, { ok: true, message: '密码已重置，请使用新密码登录。' });
   });
 
   router.add('POST', '/api/auth/login', async (ctx) => {

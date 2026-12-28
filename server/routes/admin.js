@@ -546,6 +546,7 @@ function mergeDuplicateAccounts(admin, source, target, reason, ctx) {
       .run(Number(source.followers_base) || 0, Number(source.following_base) || 0, Number(source.works_base) || 0, now, target.id);
 
     db.prepare('DELETE FROM user_sessions WHERE user_id=?').run(source.id);
+    db.prepare('DELETE FROM email_verification_codes WHERE user_id=? OR (email IS NOT NULL AND lower(email)=lower(?))').run(source.id, source.email || '');
     let mergedName;
     do { mergedName = '已合并账号' + randomId('', 4).replace(/[-_]/g, 'x'); } while (db.prepare('SELECT 1 FROM users WHERE nickname=? AND id<>?').get(mergedName, source.id));
     let mergedHandle;

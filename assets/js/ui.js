@@ -328,21 +328,57 @@
     if (SN._escHandler) document.removeEventListener('keydown', SN._escHandler);
   };
 
+  SN.startCooldown = function (button, seconds, readyText) {
+    if (!button) return;
+    if (button._snCooldown) clearInterval(button._snCooldown);
+    const idle = readyText || button.dataset.idleText || button.textContent;
+    button.dataset.idleText = idle;
+    let remain = Math.max(1, Number(seconds) || 60);
+    const paint = () => {
+      if (!button.isConnected) {
+        clearInterval(button._snCooldown);
+        button._snCooldown = null;
+        return;
+      }
+      button.disabled = true;
+      button.textContent = '重新发送（' + remain + 's）';
+    };
+    paint();
+    button._snCooldown = setInterval(() => {
+      remain -= 1;
+      if (remain <= 0) {
+        clearInterval(button._snCooldown);
+        button._snCooldown = null;
+        if (button.isConnected) {
+          button.disabled = false;
+          button.textContent = idle;
+        }
+      } else {
+        paint();
+      }
+    }, 1000);
+  };
+
   SN.loginHTML = function (mode) {
     const isRegister = mode === 'register';
+    const demo = !SN.apiMode;
+    const emailHint = SN.apiMode ? '（必填，需完成邮箱验证）' : '（必填）';
     return '<h2>' + (isRegister ? '创建账号' : '登录 Super Nature') + '</h2>' +
       '<p class="m-sub">' + (SN.apiMode ? '登录后收藏、投稿、评论等记录会保存到服务器。' : '演示原型：任意账号密码均可登录，数据不会上传。') + '</p>' +
       '<div class="auth-tabs"><button class="' + (!isRegister ? 'is-active' : '') + '" type="button" data-auth-tab="login">登录</button><button class="' + (isRegister ? 'is-active' : '') + '" type="button" data-auth-tab="register">注册</button></div>' +
       '<form class="auth-form" data-auth-form data-auth-mode="' + (isRegister ? 'register' : 'login') + '">' +
       (isRegister
-        ? '<div class="field"><label>昵称</label><input class="input" name="nickname" type="text" placeholder="2–24 个字符，不能重复" autocomplete="nickname" required></div>' +
-          '<div class="field"><label>安全邮箱 <span class="tiny muted">（可选）</span></label><input class="input" name="email" type="email" placeholder="name@example.com" autocomplete="email"></div>' +
-          '<div class="field"><label>手机号 <span class="tiny muted">（可选）</span></label><input class="input" name="phone" type="tel" placeholder="用于登录与安全验证" autocomplete="tel"></div>'
-        : '<div class="field"><label>昵称 / 邮箱 / 手机号</label><input class="input" name="account" type="text" placeholder="user10086 或 name@example.com" value="user10086" autocomplete="username"></div>') +
-      '<div class="field"><label>密码</label><input class="input" name="password" type="password" placeholder="至少 6 位" value="' + (isRegister ? '' : '123456') + '" autocomplete="' + (isRegister ? 'new-password' : 'current-password') + '" required></div>' +
-      (isRegister ? '<div class="field"><label>确认密码</label><input class="input" name="passwordConfirm" type="password" placeholder="再次输入密码" autocomplete="new-password" required></div>' : '') +
+        ? '<div class="field"><label>昵称</label><input class="input" name="nickname" type="text" placeholder="2–24 个字符，不能重复" autocomplete="nickname" data-reg-field required></div>' +
+          '<div class="field"><label>安全邮箱 <span class="tiny muted">' + emailHint + '</span></label><input class="input" name="email" type="email" placeholder="name@example.com" autocomplete="email" data-reg-field required></div>'
+        : '<div class="field"><label>昵称 / 邮箱 / 手机号</label><input class="input" name="account" type="text" placeholder="昵称、邮箱或手机号" value="' + (demo ? 'user10086' : '') + '" autocomplete="username"></div>') +
+      '<div class="field"><label>密码</label><input class="input" name="password" type="password" placeholder="至少 6 位" value="' + (!isRegister && demo ? '123456' : '') + '" autocomplete="' + (isRegister ? 'new-password' : 'current-password') + '"' + (isRegister ? ' data-reg-field' : '') + ' required></div>' +
+      (isRegister ? '<div class="field"><label>确认密码</label><input class="input" name="passwordConfirm" type="password" placeholder="再次输入密码" autocomplete="new-password" data-reg-field required></div>' : '') +
+      (isRegister && SN.apiMode
+        ? '<div class="field"><label>邮箱验证码</label><div class="row" style="gap:8px;align-items:center"><input class="input" name="code" type="text" inputmode="numeric" maxlength="6" placeholder="6 位数字" autocomplete="one-time-code" data-reg-code style="flex:1"><button class="btn btn--ghost btn--sm" type="button" data-reg-send style="white-space:nowrap">发送验证码</button></div><span class="hint" data-reg-code-hint>验证码会发送到你填写的安全邮箱，10 分钟内有效。</span><div class="row-between" style="margin-top:6px"><span></span><button class="text-link small" type="button" data-reg-restart style="border:0;background:none;padding:0;cursor:pointer;color:var(--accent);display:none">修改注册资料</button></div></div>'
+        : (isRegister ? '<p class="tiny muted">当前为本地演示模式，注册不会写入服务器。</p>' : '')) +
+      '<p class="tiny" data-auth-info style="color:var(--ok); margin:0 0 8px; min-height:16px"></p>' +
       '<p class="tiny" data-auth-error style="color:var(--accent); margin:0 0 8px; min-height:16px"></p>' +
-      (!isRegister ? '<div class="row-between"><label class="check"><input type="checkbox" checked> 记住我</label><a class="small" href="about.html#faq" style="color:var(--accent)">忘记密码？</a></div>' : '') +
+      (!isRegister ? '<div class="row-between"><label class="check"><input type="checkbox" checked> 记住我</label><button class="text-link small" type="button" data-open-forgot style="border:0;background:none;padding:0;cursor:pointer;color:var(--accent)">忘记密码？</button></div>' : '') +
       '<button class="btn btn--block" type="submit">' + (isRegister ? '创建账号' : '登录') + '</button>' +
       '<p class="tiny muted center">' + (SN.apiMode ? '账号由 Super Nature 服务器管理；' : '') + '登录即表示同意《使用条款》与《隐私说明》</p></form>';
   };
@@ -354,12 +390,69 @@
     }));
     const form = SN.qs('[data-auth-form]');
     if (!form) return;
+    const isRegister = form.dataset.authMode === 'register';
+    const errEl = SN.qs('[data-auth-error]', form);
+    const infoEl = SN.qs('[data-auth-info]', form);
+    const submit = SN.qs('button[type="submit"]', form);
+    const showError = (msg) => { if (errEl) errEl.textContent = msg || ''; };
+    const showInfo = (msg) => { if (infoEl) infoEl.textContent = msg || ''; };
+    const fields = Array.from(form.querySelectorAll('[data-reg-field]'));
+    const codeInput = form.querySelector('[data-reg-code]');
+    const sendButton = form.querySelector('[data-reg-send]');
+    const restartButton = form.querySelector('[data-reg-restart]');
+    let registrationEmail = '';
+    let codeRequested = false;
+
+    form.querySelectorAll('[data-open-forgot]').forEach((btn) => btn.addEventListener('click', () => {
+      SN.openPasswordReset();
+    }));
+
+    if (isRegister && SN.apiMode && sendButton) {
+      sendButton.addEventListener('click', async () => {
+        showError('');
+        if (sendButton.disabled) return;
+        const nickname = String(form.querySelector('[name="nickname"]').value || '').trim();
+        const email = String(form.querySelector('[name="email"]').value || '').trim();
+        const password = String(form.querySelector('[name="password"]').value || '');
+        const passwordConfirm = String(form.querySelector('[name="passwordConfirm"]').value || '');
+        if (nickname.length < 2) { showError('昵称至少需要 2 个字符'); return; }
+        if (!email) { showError('请填写安全邮箱'); return; }
+        if (password.length < 6) { showError('密码至少需要 6 个字符'); return; }
+        if (password !== passwordConfirm) { showError('两次输入的密码不一致'); return; }
+        const label = sendButton.textContent;
+        sendButton.disabled = true;
+        sendButton.textContent = '发送中…';
+        try {
+          const res = await SN.api.post('/api/auth/register/request-code', {
+            nickname, email, password, passwordConfirm
+          });
+          registrationEmail = res.email || email;
+          codeRequested = true;
+          fields.forEach((field) => { field.disabled = true; });
+          if (restartButton) restartButton.style.display = '';
+          if (sendButton) SN.startCooldown(sendButton, res.resendAfterSeconds || 60, '重新发送验证码');
+          if (submit) submit.textContent = '验证并创建账号';
+          const hint = form.querySelector('[data-reg-code-hint]');
+          if (hint) hint.textContent = '验证码已发送至 ' + registrationEmail + '，请在 ' + Math.round((res.expiresInSeconds || 600) / 60) + ' 分钟内完成验证。';
+          showInfo('验证码已发送，请查收邮箱。');
+          if (codeInput) { codeInput.focus(); }
+        } catch (error) {
+          sendButton.disabled = false;
+          sendButton.textContent = label;
+          if (error.code === 'code_too_soon' && error.details && error.details.retryAfter) {
+            SN.startCooldown(sendButton, error.details.retryAfter, '重新发送验证码');
+          }
+          showError(error.message || '验证码发送失败，请稍后重试');
+        }
+      });
+    }
+
+    if (isRegister && restartButton) {
+      restartButton.addEventListener('click', () => SN.openLogin('register', onSuccess));
+    }
+
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const isRegister = form.dataset.authMode === 'register';
-      const errEl = SN.qs('[data-auth-error]', form);
-      const submit = SN.qs('button[type="submit"]', form);
-      const showError = (msg) => { if (errEl) errEl.textContent = msg || ''; };
       showError('');
       const data = new FormData(form);
       const finish = (user) => {
@@ -379,23 +472,26 @@
         return;
       }
       const account = String(data.get('account') || '').trim();
-      const password = String(data.get('password') || '');
-      if (!isRegister && (!account || !password)) { showError('请填写账号和密码'); return; }
-      if (isRegister) {
-        if (String(data.get('nickname') || '').trim().length < 2) { showError('昵称至少需要 2 个字符'); return; }
+      const passwordInput = form.querySelector('[name="password"]');
+      const password = String((passwordInput ? passwordInput.value : data.get('password')) || '');
+      if (!isRegister) {
+        if (!account || !password) { showError('请填写账号和密码'); return; }
+      } else {
+        const nickname = String(form.querySelector('[name="nickname"]').value || '').trim();
+        const passwordConfirm = String(form.querySelector('[name="passwordConfirm"]').value || '');
+        if (nickname.length < 2) { showError('昵称至少需要 2 个字符'); return; }
         if (password.length < 6) { showError('密码至少需要 6 个字符'); return; }
-        if (password !== String(data.get('passwordConfirm') || '')) { showError('两次输入的密码不一致'); return; }
+        if (password !== passwordConfirm) { showError('两次输入的密码不一致'); return; }
+        if (!codeRequested) { showError('请先填写资料并获取邮箱验证码'); if (sendButton) sendButton.focus(); return; }
+        if (!codeInput || !/^[0-9]{6}$/.test(String(codeInput.value || '').trim())) { showError('请输入 6 位邮箱验证码'); if (codeInput) codeInput.focus(); return; }
       }
-      if (submit) { submit.disabled = true; submit.dataset.label = submit.textContent; submit.textContent = isRegister ? '创建中…' : '登录中…'; }
+      if (submit) { submit.disabled = true; submit.dataset.label = submit.textContent; submit.textContent = isRegister ? '验证中…' : '登录中…'; }
       try {
         let res;
         if (isRegister) {
           res = await SN.api.post('/api/auth/register', {
-            nickname: String(data.get('nickname') || '').trim(),
-            email: String(data.get('email') || '').trim(),
-            phone: String(data.get('phone') || '').trim(),
-            password,
-            passwordConfirm: String(data.get('passwordConfirm') || '')
+            email: registrationEmail,
+            code: String(codeInput.value || '').trim()
           });
         } else {
           res = await SN.api.post('/api/auth/login', { account, password });
@@ -403,7 +499,74 @@
         finish(res.user);
       } catch (error) {
         showError(error.message || '操作失败，请稍后重试');
-        if (submit) { submit.disabled = false; submit.textContent = submit.dataset.label || (isRegister ? '创建账号' : '登录'); }
+        if (submit) { submit.disabled = false; submit.textContent = submit.dataset.label || (isRegister ? '验证并创建账号' : '登录'); }
+      }
+    });
+  };
+
+  SN.openPasswordReset = function () {
+    if (!SN.apiMode) { SN.toast('密码重置需要连接后端'); return; }
+    SN.openModal('<p class="eyebrow">PASSWORD RESET</p><h2>找回密码</h2>' +
+      '<p class="m-sub">输入注册并验证过的安全邮箱，我们会发送 6 位重置验证码。</p>' +
+      '<form class="auth-form" data-reset-form>' +
+      '<div class="field"><label>安全邮箱</label><input class="input" name="email" type="email" placeholder="name@example.com" autocomplete="email" required></div>' +
+      '<div class="field"><label>邮箱验证码</label><div class="row" style="gap:8px;align-items:center"><input class="input" name="code" type="text" inputmode="numeric" maxlength="6" placeholder="6 位数字" autocomplete="one-time-code" style="flex:1"><button class="btn btn--ghost btn--sm" type="button" data-reset-send style="white-space:nowrap">发送验证码</button></div></div>' +
+      '<div class="field"><label>新密码</label><input class="input" name="newPassword" type="password" placeholder="至少 8 位" autocomplete="new-password" required></div>' +
+      '<div class="field"><label>确认新密码</label><input class="input" name="confirmPassword" type="password" placeholder="再次输入新密码" autocomplete="new-password" required></div>' +
+      '<p class="tiny" data-reset-info style="color:var(--ok); margin:0 0 8px; min-height:16px"></p>' +
+      '<p class="tiny" data-reset-error style="color:var(--accent); margin:0 0 8px; min-height:16px"></p>' +
+      '<div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn btn--accent" type="submit">重置密码</button></div>' +
+      '</form>');
+    const form = SN.qs('[data-reset-form]');
+    if (!form) return;
+    const sendButton = form.querySelector('[data-reset-send]');
+    const info = form.querySelector('[data-reset-info]');
+    const err = form.querySelector('[data-reset-error]');
+    const submit = form.querySelector('button[type="submit"]');
+    const showInfo = (msg) => { if (info) info.textContent = msg || ''; };
+    const showError = (msg) => { if (err) err.textContent = msg || ''; };
+    if (sendButton) sendButton.addEventListener('click', async () => {
+      showError('');
+      const email = String(form.querySelector('[name="email"]').value || '').trim();
+      if (!email) { showError('请填写安全邮箱'); return; }
+      const label = sendButton.textContent;
+      sendButton.disabled = true;
+      sendButton.textContent = '发送中…';
+      try {
+        const res = await SN.api.post('/api/auth/password-reset/request', { email });
+        SN.startCooldown(sendButton, res.resendAfterSeconds || 60, '重新发送验证码');
+        showInfo('如果该邮箱已注册并完成验证，验证码已经发送，请查收。');
+        const codeInput = form.querySelector('[name="code"]');
+        if (codeInput) codeInput.focus();
+      } catch (error) {
+        sendButton.disabled = false;
+        sendButton.textContent = label;
+        if (error.code === 'code_too_soon' && error.details && error.details.retryAfter) {
+          SN.startCooldown(sendButton, error.details.retryAfter, '重新发送验证码');
+        }
+        showError(error.message || '验证码发送失败，请稍后重试');
+      }
+    });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      showError('');
+      const email = String(form.querySelector('[name="email"]').value || '').trim();
+      const code = String(form.querySelector('[name="code"]').value || '').trim();
+      const newPassword = String(form.querySelector('[name="newPassword"]').value || '');
+      const confirmPassword = String(form.querySelector('[name="confirmPassword"]').value || '');
+      if (!email) { showError('请填写安全邮箱'); return; }
+      if (!/^[0-9]{6}$/.test(code)) { showError('请输入 6 位邮箱验证码'); return; }
+      if (newPassword.length < 8) { showError('新密码至少需要 8 位'); return; }
+      if (newPassword !== confirmPassword) { showError('两次输入的新密码不一致'); return; }
+      if (submit) { submit.disabled = true; submit.dataset.label = submit.textContent; submit.textContent = '重置中…'; }
+      try {
+        await SN.api.post('/api/auth/password-reset/confirm', { email, code, newPassword, confirmPassword });
+        SN.closeModal();
+        SN.toast('密码已重置，请使用新密码登录');
+        setTimeout(() => SN.openLogin('login'), 350);
+      } catch (error) {
+        showError(error.message || '重置失败，请稍后重试');
+        if (submit) { submit.disabled = false; submit.textContent = submit.dataset.label || '重置密码'; }
       }
     });
   };

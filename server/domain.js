@@ -125,7 +125,10 @@ function buildSnapshot(viewer) {
       titles: parseJson(u.titles_json, []),
       privacy: parseJson(u.privacy_json, {}),
       appearance: (() => { const settings = parseJson(u.settings_json, {}); return settings.appearance && typeof settings.appearance === 'object' ? settings.appearance : null; })(),
-      ...(viewer && viewer.id === u.id ? { email: u.email, phone: u.phone } : {}),
+      ...(viewer && viewer.id === u.id ? {
+        email: u.email, phone: u.phone,
+        emailVerifiedAt: u.email_verified_at || null, phoneVerifiedAt: u.phone_verified_at || null
+      } : {}),
       lastLogin: u.last_login_at ? fmtDateTime(u.last_login_at) : null
     };
   }

@@ -5,6 +5,7 @@ const { db, DB_PATH } = require('./db');
 const { seedDatabase } = require('./seed');
 const { createRouter, sendJson, sendError, readJsonBody } = require('./http');
 const { currentUser, currentAdmin, cleanupExpiredSessions } = require('./auth');
+const { cleanupExpiredCodes } = require('./verification');
 const { buildSnapshot } = require('./domain');
 
 const PORT = Number(process.env.SN_PORT || process.env.PORT || 3002);
@@ -119,6 +120,8 @@ const server = http.createServer(async (req, res) => {
 
 cleanupExpiredSessions();
 setInterval(cleanupExpiredSessions, 3600 * 1000).unref?.();
+cleanupExpiredCodes();
+setInterval(cleanupExpiredCodes, 6 * 3600 * 1000).unref?.();
 
 server.listen(PORT, HOST, () => {
   console.log(`Super Nature API listening on http://${HOST}:${PORT}`);

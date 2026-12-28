@@ -22,16 +22,31 @@ node server/index.js
 | `SN_COOKIE_SECURE` | 自动判断 `X-Forwarded-Proto` | 生产 HTTPS 下设为 `1` 可强制 Secure Cookie |
 | `SN_ALLOWED_ORIGINS` | 空 | 需要跨域时填逗号分隔的前端 origin |
 | `SN_SKIP_SEED` | 空 | 设为 `1` 跳过首次启动自动导入 |
+| `SN_EMAIL_CONFIG` | `<root>/var/email-config.json` | SES 发信配置；也支持 `SN_SES_SECRET_ID`、`SN_SES_SECRET_KEY`、`SN_SES_REGION`、`SN_EMAIL_FROM` 等环境变量 |
 | `SN_SEED_USER_PASSWORD` | `123456` | 首次 seed 时普通演示账号的密码（仅首次建库生效） |
 | `SN_SEED_ADMIN_PASSWORD` | 同普通密码或 `123456` | 首次 seed 时管理员账号的密码（仅首次建库生效） |
 
 首次启动时若数据库为空，会自动从 `seed-data.json` 导入原设计原型的用户、身份、文章、季刊、频道与通知数据。已有用户时不会覆盖。
 
+## 邮件服务配置
+
+真实邮件通过腾讯云 SES API 发送（个人新账号已停用 SES SMTP 发信权限，故项目未使用 SMTP）。配置文件位于 `var/email-config.json`，至少包含：
+
+- `secretId` / `secretKey`：腾讯云专用 CAM 子账号（仅授予 SES 权限）的密钥；
+- `region`：SES 地域，当前为 `ap-hongkong`；
+- `fromEmail` / `fromName` / `replyTo`：已验证发信域名下的发件地址与显示名；
+- `templates.verification`：已审核通过的验证码邮件模板 ID。
+
+发信配置由服务器本地文件提供，不随仓库发布；生产文件权限应为 `600`、属主 `www:www`。验证码表 `email_verification_codes` 保存哈希后的验证码、用途、目标邮箱、重试次数与过期时间；通过验证或失效时会清空载荷。
+
 ## 已实现的核心 API
 
 - `GET /api/health` 健康检查
 - `GET /api/bootstrap` 前台启动数据（访客只返回已发布文章；登录后返回自己的待审核稿件；访客文章正文只返回前两段）
-- `POST /api/auth/register` / `POST /api/auth/login` / `POST /api/auth/logout` / `GET /api/auth/me`
+- `POST /api/auth/register/request-code`（注册资料校验并发送邮箱验证码）/ `POST /api/auth/register`（邮箱 + 验证码完成注册，邮箱记为已验证）
+- `POST /api/auth/login` / `POST /api/auth/logout` / `GET /api/auth/me`
+- `POST /api/auth/email/request-code`（需当前密码；验证当前邮箱或更换邮箱）/ `POST /api/auth/email/verify`
+- `POST /api/auth/password-reset/request` / `POST /api/auth/password-reset/confirm`（邮箱验证码重置密码，清除全部旧会话）
 - `POST /api/auth/password` 修改自己的密码并退出其他设备会话
 - `PATCH /api/me` 修改昵称、简介、展示称号、隐私设置与主页装饰（`appearance.theme` / `appearance.pattern`），并同步本尊身份
 - 收藏夹：`GET /api/me/favorites`、`POST /api/me/favorite-folders`、`PATCH /api/me/favorite-folders/:id`、`DELETE /api/me/favorite-folders/:id`、`PATCH /api/me/favorites/:articleId`（自建分组、重命名、移动或取消分组）；`GET /api/users/:id/favorites` 公开收藏夹仍受隐私与拉黑保护
@@ -79,7 +94,7 @@ node server/index.js
 
 关键约束：一人对一篇文章只有一条 reaction；收藏/关注/拉黑复合主键；文章编号唯一；`journal_articles.article_id` 唯一；身份使用 `author_identity_id` 外键而不是复制作者名字；删除采用 `deleted_at` 软删除。
 
-> 当前稿件显示、评分和文章编号以数据库为准。原型阶段导入的浏览/赞踩数字作为历史基数保留。用户处置（警告 / 限流 / 封禁 / 身份冻结）、举报与申诉复核、公告消息投递、评分规则版本、管理员角色调整与权限矩阵、浏览历史、用户申诉、季刊期目编辑与应征稿件审核均已接入；季刊文章顺序调整（上移/下移）、手动加入/移除、真实关注名单与隐私 / 拉黑访问保护、公开收藏夹已实现；自定义角色创建 / 删除、管理员自助改密与超级管理员重置也已接入；收藏夹分组、拉黑后首页/搜索过滤、季刊折叠或提示配置、拉黑互动拦截与后台关系管理、联合投稿邀请流程、审计日志检索与超级管理员导出、主页装饰跨设备同步、账号数据导出与注销已接入；邮箱/手机验证等仍在继续接入。
+> 当前稿件显示、评分和文章编号以数据库为准。原型阶段导入的浏览/赞踩数字作为历史基数保留。用户处置（警告 / 限流 / 封禁 / 身份冻结）、举报与申诉复核、公告消息投递、评分规则版本、管理员角色调整与权限矩阵、浏览历史、用户申诉、季刊期目编辑与应征稿件审核均已接入；季刊文章顺序调整（上移/下移）、手动加入/移除、真实关注名单与隐私 / 拉黑访问保护、公开收藏夹已实现；自定义角色创建 / 删除、管理员自助改密与超级管理员重置也已接入；收藏夹分组、拉黑后首页/搜索过滤、季刊折叠或提示配置、拉黑互动拦截与后台关系管理、联合投稿邀请流程、审计日志检索与超级管理员导出、主页装饰跨设备同步、账号数据导出与注销已接入；邮箱验证与邮箱找回密码已接入，手机 / 短信验证等仍在继续接入。
 
 ## 管理员账号
 

@@ -151,7 +151,6 @@
             </div>
             <div class="row" style="margin-top:12px"><button class="btn btn--ghost btn--sm" type="button" data-change-password>更新密码并退出其他设备</button></div>
             <div class="data-list" style="margin-top:14px"><div class="data-row"><dt>当前设备</dt><dd>执行修改后，本设备保持登录，其他设备会话失效。</dd></div></div>
-            <div class="row" style="margin-top:12px"><button class="btn btn--ghost btn--sm" type="button">开启两步验证</button></div>
           </section>
 
           <section class="settings-section" id="data">

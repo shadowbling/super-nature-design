@@ -18,7 +18,7 @@
           <span class="crumb"><a href="index.html">首页</a><span>/</span><span class="cur">${editing ? '修改文章' : isDebate ? '发起论战' : '投稿'}</span></span>
           <div class="head-row" style="margin-top:14px">
             <div><p class="eyebrow">SUBMISSION / ${isDebate ? 'DEBATE' : 'ARTICLE'}</p><h1 class="page-title">${editing ? '修改文章，重新送审。' : isDebate ? '写一篇 @ 某篇文章的论战。' : '把你的设定，写成一份可被引用的文献。'}</h1><p class="lead" style="margin-top:12px">${isDebate ? '论战只允许输入目标文章编号；所用身份类别必须与目标文章作者一致。' : '投稿会先经过编辑审核；通过后才会显示在文献库，并自动进入本期季刊的候选池。'}</p></div>
-            <div class="head-side"><span class="status status--ok">自动保存草稿 · 刚刚</span></div>
+            <div class="head-side"><span class="status">提交后进入审核</span></div>
           </div>
         </div>
       </section>
@@ -69,7 +69,7 @@
 
           <div class="row-between" style="padding-top:22px;border-top:1px solid var(--rule)">
             <span class="small muted">提交即表示你确认拥有该内容的发布权，并同意编辑按分区规则审核。</span>
-            <div class="row"><button class="btn btn--ghost" type="button" data-draft>保存草稿</button><button class="btn btn--accent" type="submit">${editing ? '重新发布并送审' : isDebate ? '发布论战' : '发布文章'}</button></div>
+            <div class="row"><button class="btn btn--accent" type="submit">${editing ? '重新发布并送审' : isDebate ? '发布论战' : '发布文章'}</button></div>
           </div>
         </form>
 
@@ -332,7 +332,6 @@
       });
     });
     document.addEventListener('click', (e) => {
-      if (e.target.closest('[data-draft]')) SN.toast('草稿功能尚未接入；当前提交会进入审核。');
       const citeBtn = e.target.closest('[data-cite] button');
       if (citeBtn) citeBtn.closest('[data-cite]').remove();
     });

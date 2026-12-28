@@ -78,7 +78,7 @@
                 return `<button class="msg-subitem ${root === 'channel' && x.postId === postId ? 'is-active' : ''}" type="button" data-post="${x.postId}"><span>${SN.esc(p ? p.title : x.postId)}</span><span class="msg-count">${x.unread || x.replies.length}</span></button>`;
               }).join('')}
             </div>
-            <div class="msg-side__foot"><span class="status status--ok">消息列表为设计样例</span></div>
+            <div class="msg-side__foot"><span class="status status--ok">站内通知由后端实时提供</span></div>
           </aside>
 
           <section class="msg-main">
@@ -122,6 +122,12 @@
   }
 
   function renderDM(conv) {
+    if (!conv) {
+      return `<div class="chat-pane">
+        <div class="chat-pane__head"><div class="who"><strong>还没有私信</strong><span>私信仅双方可见</span></div><a class="btn btn--ghost btn--sm" href="search.html">发现作者</a></div>
+        <div class="notice" style="margin:18px">在作者主页点击“私信”，即可开始一段对话。系统通知请切换到左侧“系统消息”。</div>
+      </div>`;
+    }
     const other = SN.person(conv.userId) || { name: '用户', color: 'c1', handle: 'user', role: '作者' };
     const isBlocked = blocked.has(conv.userId);
     return `<div class="chat-pane">
@@ -152,6 +158,12 @@
   }
 
   function renderChannel(cr) {
+    if (!cr) {
+      return `<div class="mc-channel">
+        <div class="mc-head"><div><p class="eyebrow">频道回复</p><h2>还没有频道回复</h2></div><a class="btn btn--ghost btn--sm" href="channel.html">前往频道</a></div>
+        <div class="notice">当有人回复你的频道帖子时，会话会出现在这里。</div>
+      </div>`;
+    }
     const post = d.posts.find((p) => p.id === cr.postId);
     return `<div class="mc-channel">
       <div class="mc-head"><div><p class="eyebrow">频道回复 · ${SN.esc(cr.postId)}</p><h2>${SN.esc(post ? post.title : '帖子')}</h2></div><a class="btn btn--ghost btn--sm" href="channel-post.html?id=${cr.postId}" target="_blank" rel="noopener">打开帖子</a></div>

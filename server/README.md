@@ -33,7 +33,7 @@ node server/index.js
 - `GET /api/bootstrap` 前台启动数据（访客只返回已发布文章；登录后返回自己的待审核稿件；访客文章正文只返回前两段）
 - `POST /api/auth/register` / `POST /api/auth/login` / `POST /api/auth/logout` / `GET /api/auth/me`
 - `POST /api/auth/password` 修改自己的密码并退出其他设备会话
-- `PATCH /api/me` 修改昵称、简介、展示称号、隐私设置，并同步本尊身份
+- `PATCH /api/me` 修改昵称、简介、展示称号、隐私设置与主页装饰（`appearance.theme` / `appearance.pattern`），并同步本尊身份
 - 收藏夹：`GET /api/me/favorites`、`POST /api/me/favorite-folders`、`PATCH /api/me/favorite-folders/:id`、`DELETE /api/me/favorite-folders/:id`、`PATCH /api/me/favorites/:articleId`（自建分组、重命名、移动或取消分组）；`GET /api/users/:id/favorites` 公开收藏夹仍受隐私与拉黑保护
 - `POST /api/me/identities`、`PATCH /api/identities/:id`、`DELETE /api/identities/:id`
 - `POST /api/users/:id/follow` / `DELETE`、`POST /api/users/:id/block` / `DELETE`
@@ -79,7 +79,7 @@ node server/index.js
 
 关键约束：一人对一篇文章只有一条 reaction；收藏/关注/拉黑复合主键；文章编号唯一；`journal_articles.article_id` 唯一；身份使用 `author_identity_id` 外键而不是复制作者名字；删除采用 `deleted_at` 软删除。
 
-> 当前稿件显示、评分和文章编号以数据库为准。原型阶段导入的浏览/赞踩数字作为历史基数保留。用户处置（警告 / 限流 / 封禁 / 身份冻结）、举报与申诉复核、公告消息投递、评分规则版本、管理员角色调整与权限矩阵、浏览历史、用户申诉、季刊期目编辑与应征稿件审核均已接入；季刊文章顺序调整（上移/下移）、手动加入/移除、真实关注名单与隐私 / 拉黑访问保护、公开收藏夹已实现；自定义角色创建 / 删除、管理员自助改密与超级管理员重置也已接入；收藏夹分组、拉黑后首页/搜索过滤、季刊折叠或提示配置、拉黑互动拦截与后台关系管理、联合投稿邀请流程、审计日志检索与超级管理员导出已接入；邮箱/手机验证等仍在继续接入。
+> 当前稿件显示、评分和文章编号以数据库为准。原型阶段导入的浏览/赞踩数字作为历史基数保留。用户处置（警告 / 限流 / 封禁 / 身份冻结）、举报与申诉复核、公告消息投递、评分规则版本、管理员角色调整与权限矩阵、浏览历史、用户申诉、季刊期目编辑与应征稿件审核均已接入；季刊文章顺序调整（上移/下移）、手动加入/移除、真实关注名单与隐私 / 拉黑访问保护、公开收藏夹已实现；自定义角色创建 / 删除、管理员自助改密与超级管理员重置也已接入；收藏夹分组、拉黑后首页/搜索过滤、季刊折叠或提示配置、拉黑互动拦截与后台关系管理、联合投稿邀请流程、审计日志检索与超级管理员导出、主页装饰跨设备同步已接入；邮箱/手机验证等仍在继续接入。
 
 ## 管理员账号
 

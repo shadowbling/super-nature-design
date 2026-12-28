@@ -89,7 +89,8 @@
       channelReplies: boot.channelReplies,
       notifications: boot.notifications,
       conversations: boot.conversations,
-      config: boot.config || {}
+      config: boot.config || {},
+      scoring: boot.scoring || {}
     });
     SN.bootstrapMeta = boot._meta || {};
   }

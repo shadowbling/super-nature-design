@@ -3,10 +3,7 @@
 
   window.SN_PAGE = function () {
     const main = document.getElementById('main');
-    const scoring = (() => {
-      const def = { k: 12.5, c: 15, gold: 8, warn: -5, lock: -8, min: 5 };
-      try { const saved = JSON.parse(localStorage.getItem('sn_scoring_cfg') || 'null'); return saved ? Object.assign(def, saved) : def; } catch (e) { return def; }
-    })();
+    const scoring = Object.assign({ k: 12.5, c: 15, gold: 8, warn: -5, lock: -8, min: 5 }, (SN.data && SN.data.scoring) || {});
     const num = (n) => n < 0 ? '−' + Math.abs(n) : String(n);
     main.innerHTML = `
       <section class="container about-hero">
@@ -59,7 +56,7 @@
           <section class="about-block" id="privacy">
             <h2>隐私</h2>
             <p>浏览历史默认保留 90 天，仅自己可见，可随时关闭或清空。收藏夹默认私密；作者只能看到收藏总数，不会看到具体是谁收藏。邮箱仅用于登录与安全通知，不公开展示。</p>
-            <p>本站为设计原型，当前页面中的账号、文章、评论与通知均为虚构示例，不会真实上传或持久化。</p>
+            <p>本站已接入真实后端与持久化数据库：账号、身份、文章、评论、通知、收藏、关注、拉黑与浏览历史等数据保存在服务器，并在登录设备之间同步。</p>
           </section>
 
           <section class="about-block" id="faq">
@@ -77,7 +74,7 @@
             <p class="small muted">我们通常会在 2 个工作日内回复。涉及具体文章的申诉，请在站内“设置 → 申诉”提交工单，以便附上文章编号。</p>
           </section>
 
-          <div class="notice" style="margin-top:22px">本站为《Super Nature》设计原型 v3。所有名称、文章、身份与事件均为虚构示例，仅用于界面与交互评审。</div>
+          <div class="notice" style="margin-top:22px">本站内容为虚构设定示例；账号、投稿、评论、收藏与管理员操作已接入真实后端，并按当前部署环境持久化保存。</div>
         </div>
       </div>`;
 

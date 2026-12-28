@@ -7,6 +7,8 @@ const { requireUser, currentUser } = require('../auth');
 const { buildSnapshot, fmtDate, parseJson } = require('../domain');
 
 const COLORS = ['c1','c2','c3','c4','c5','c6','c7','c8','c9'];
+const PROFILE_THEMES = ['forest','vermilion','indigo','gold','violet'];
+const PROFILE_PATTERNS = ['grid','ridge','stars'];
 
 function cleanColor(value, fallback = 'c1') {
   return COLORS.includes(value) ? value : fallback;
@@ -83,6 +85,29 @@ function register(router) {
       const privacy = Object.assign(parseJson(user.privacy_json, {}), {});
       for (const k of allowed) if (typeof body.privacy[k] === 'boolean') privacy[k] = body.privacy[k];
       fields.push('privacy_json=?'); vals.push(JSON.stringify(privacy));
+    }
+    if (body.appearance != null) {
+      if (typeof body.appearance !== 'object' || Array.isArray(body.appearance)) throw new AppError(422, 'validation_error', '主页装饰格式不正确');
+      const settings = Object.assign(parseJson(user.settings_json, {}), {});
+      const appearance = Object.assign({}, settings.appearance || {});
+      if (Object.prototype.hasOwnProperty.call(body.appearance, 'theme')) {
+        if (body.appearance.theme == null) delete appearance.theme;
+        else {
+          const theme = optionalString(body.appearance.theme, '封面主题', 30);
+          if (!PROFILE_THEMES.includes(theme)) throw new AppError(422, 'invalid_appearance', '封面主题不合法');
+          appearance.theme = theme;
+        }
+      }
+      if (Object.prototype.hasOwnProperty.call(body.appearance, 'pattern')) {
+        if (body.appearance.pattern == null) delete appearance.pattern;
+        else {
+          const pattern = optionalString(body.appearance.pattern, '封面纹理', 30);
+          if (!PROFILE_PATTERNS.includes(pattern)) throw new AppError(422, 'invalid_appearance', '封面纹理不合法');
+          appearance.pattern = pattern;
+        }
+      }
+      settings.appearance = appearance;
+      fields.push('settings_json=?'); vals.push(JSON.stringify(settings));
     }
     if (fields.length) {
       fields.push('updated_at=?'); vals.push(now);

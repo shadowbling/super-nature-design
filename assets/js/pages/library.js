@@ -178,7 +178,7 @@
             ${filterOption('journal', 'all', '全部', state.journal === 'all', base.length)}
             ${filterOption('journal', 'only', '已入季刊', state.journal === 'only', countBy((a) => !!a.journal))}
           </div>
-          <div class="notice" style="margin-top:18px">当前为设计样例，共 ${base.length} 篇；真实数据接入后由后端分页。</div>
+          <div class="notice" style="margin-top:18px">共 ${base.length} 篇已发布文献；数据来自后端实时快照。</div>
         </aside>
         <div>
           ${advSearch()}

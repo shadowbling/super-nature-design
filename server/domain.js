@@ -124,6 +124,7 @@ function buildSnapshot(viewer) {
       status: u.status,
       titles: parseJson(u.titles_json, []),
       privacy: parseJson(u.privacy_json, {}),
+      appearance: (() => { const settings = parseJson(u.settings_json, {}); return settings.appearance && typeof settings.appearance === 'object' ? settings.appearance : null; })(),
       ...(viewer && viewer.id === u.id ? { email: u.email, phone: u.phone } : {}),
       lastLogin: u.last_login_at ? fmtDateTime(u.last_login_at) : null
     };
@@ -496,6 +497,10 @@ function buildSnapshot(viewer) {
     auth,
     state,
     config: { blockJournalEffect: getBlockJournalEffect() },
+    scoring: (() => {
+      const rule = currentRule();
+      return { k: rule.k, c: rule.c, gold: rule.featured_threshold, warn: rule.warning_threshold, lock: rule.lock_threshold, min: rule.min_votes };
+    })(),
     zones: ZONES,
     users: usersMap,
     people: [],

@@ -97,7 +97,7 @@
 
             <div class="article-body">${guest ? guestTeaser : fullBody}</div>
 
-            ${guest ? `<div class="article-gate"><h3>登录后展开全文</h3><p>访客可以阅读摘要与开头。登录后可查看全文、参与评论与论战，并收藏这篇文章。</p><button class="btn btn--accent" data-gate-login>登录 / 注册</button><p class="tiny muted" style="margin:10px 0 0">演示原型：登录不会真实上传数据</p></div>` : ''}
+            ${guest ? `<div class="article-gate"><h3>登录后展开全文</h3><p>访客可以阅读摘要与开头。登录后可查看全文、参与评论与论战，并收藏这篇文章。</p><button class="btn btn--accent" data-gate-login>登录 / 注册</button></div>` : ''}
 
             ${owner ? `<div class="notice" style="margin-top:24px">你正在以作者视图阅读自己的文章。作者视图不显示点赞、点踩，改为撤回与修改。</div>` : ''}
 

@@ -14,8 +14,9 @@
 
   const themes = ['forest', 'vermilion', 'indigo', 'gold', 'violet'];
   const patterns = ['grid', 'ridge', 'stars'];
-  let theme = isSelf ? readPref('sn_profile_theme', 'forest') : themes[hash(user.id) % themes.length];
-  let pattern = isSelf ? readPref('sn_profile_pattern', 'grid') : 'grid';
+  const appearance = (user && user.appearance) || {};
+  let theme = appearance.theme || (isSelf ? readPref('sn_profile_theme', 'forest') : themes[hash(user.id) % themes.length]);
+  let pattern = appearance.pattern || (isSelf ? readPref('sn_profile_pattern', 'grid') : 'grid');
   let tab = 'articles';
 
   function readPref(key, fallback) {
@@ -237,7 +238,26 @@
       apply();
     }));
     const save = SN.qs('[data-decor-save]');
-    if (save) save.addEventListener('click', () => {
+    if (save) save.addEventListener('click', async () => {
+      if (SN.apiMode) {
+        save.disabled = true;
+        try {
+          const res = await SN.api.patch('/api/me', { appearance: { theme: nextTheme, pattern: nextPattern } });
+          const savedUser = res.user || {};
+          theme = nextTheme;
+          pattern = nextPattern;
+          user.appearance = savedUser.appearance || { theme: nextTheme, pattern: nextPattern };
+          if (SN.session && SN.session.user) Object.assign(SN.session.user, savedUser);
+          if (SN.data.users && SN.data.users[user.id]) Object.assign(SN.data.users[user.id], { appearance: user.appearance });
+          SN.closeModal();
+          render();
+          SN.toast('主页装饰已保存');
+        } catch (error) {
+          save.disabled = false;
+          SN.toast(error.message || '保存失败');
+        }
+        return;
+      }
       theme = nextTheme;
       pattern = nextPattern;
       try { localStorage.setItem('sn_profile_theme', theme); localStorage.setItem('sn_profile_pattern', pattern); } catch (e) { /* ignore */ }

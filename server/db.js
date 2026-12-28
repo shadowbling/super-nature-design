@@ -5,7 +5,9 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 const SERVER_DIR = __dirname;
-const ROOT_DIR = path.resolve(SERVER_DIR, '..');
+// In the repo the API lives in <project>/server; when deployed as a standalone backend project
+// the files sit directly in the project root. Put runtime data next to the project in both layouts.
+const ROOT_DIR = path.basename(SERVER_DIR) === 'server' ? path.resolve(SERVER_DIR, '..') : SERVER_DIR;
 const DB_PATH = process.env.SN_DB_PATH || path.join(ROOT_DIR, 'var', 'supernature.db');
 const SCHEMA_PATH = path.join(SERVER_DIR, 'schema.sql');
 

@@ -225,6 +225,16 @@
       '</div><div class="foot-bottom"><span>© 2024–2026 Super Nature · 虚构设定文献库 · 设计原型 v3</span><span class="fb-links"><a href="review.html">评审索引</a><a href="about.html#privacy">隐私</a><a href="about.html#terms">使用条款</a><a href="about.html#contact">联系编辑部</a></span></div></div></footer>';
   };
 
+  /* ---------- block relationships ---------- */
+  SN.isBlockedUser = function (userId) {
+    return !!(userId && SN.store && typeof SN.store.isBlocked === 'function' && SN.store.isBlocked(userId));
+  };
+  SN.articleBlocked = function (article) {
+    if (!article) return false;
+    if (SN.isBlockedUser(article.ownerUserId)) return true;
+    return (article.coauthors || []).some((c) => SN.isBlockedUser(c.owner));
+  };
+
   /* ---------- article row ---------- */
   SN.articleRow = function (a, index, opts) {
     opts = opts || {};

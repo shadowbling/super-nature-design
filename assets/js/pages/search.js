@@ -14,7 +14,7 @@
     sort: params.get('sort') || 'relevance'
   };
 
-  const base = d.articles.filter((a) => a.status !== '待审核' && a.status !== '锁定');
+  const base = d.articles.filter((a) => a.status !== '待审核' && a.status !== '锁定' && !SN.articleBlocked(a));
 
   function qMatches() {
     if (!state.q) return base.slice();
@@ -141,7 +141,7 @@
             </div>
           </div>
           ${activeChips()}
-          ${state.q ? `<p class="small muted" style="margin:14px 0 0">“${SN.esc(state.q)}” 的检索结果 · 仅展示设计样例</p>` : '<p class="small muted" style="margin:14px 0 0">未输入关键词，展示全部设计样例</p>'}
+          ${state.q ? `<p class="small muted" style="margin:14px 0 0">“${SN.esc(state.q)}” 的检索结果 · 已排除被拉黑作者的文章</p>` : '<p class="small muted" style="margin:14px 0 0">未输入关键词，展示全部可检索文献 · 已排除被拉黑作者的文章</p>'}
           <div class="article-list" style="margin-top:16px">${list.slice(0, 8).map((a, i) => SN.articleRow(a, i + 1)).join('') || SN.empty('没有找到相关文献', '换一个关键词，或减少筛选条件。')}</div>
           ${SN.pagination(list.length, 1, Math.max(1, Math.ceil(list.length / 8)))}
         </div>

@@ -98,6 +98,18 @@ function register(router) {
     return sendJson(ctx.res, 200, { user: snap.auth.user });
   });
 
+  router.add('GET', '/api/me/blocks', async (ctx) => {
+    const user = requireUser(ctx.req);
+    const rows = db.prepare(`SELECT b.blocked_user_id AS id, b.created_at, u.nickname, u.handle, u.avatar, u.color
+      FROM blocks b JOIN users u ON u.id=b.blocked_user_id WHERE b.user_id=? ORDER BY b.created_at DESC`).all(user.id);
+    return sendJson(ctx.res, 200, {
+      users: rows.map((r) => ({
+        id: r.id, name: r.nickname, handle: r.handle || r.id,
+        avatar: r.avatar || String(r.nickname || '').slice(0, 1), color: r.color || 'c1', blockedAt: r.created_at
+      }))
+    });
+  });
+
   router.add('GET', '/api/me/favorites', async (ctx) => {
     const user = requireUser(ctx.req);
     const snap = buildSnapshot(user);

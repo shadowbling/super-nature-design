@@ -6,6 +6,7 @@
 
   window.SN_PAGE = function () {
     const arts = j.articles.map((id) => SN.article(id)).filter(Boolean);
+    const foldedCount = arts.filter((a) => SN.articleBlocked(a)).length;
     const main = document.getElementById('main');
     main.innerHTML = `
       <div class="article-top"><div class="container"><span class="crumb"><a href="index.html">首页</a><span>/</span><a href="journals.html">季刊</a><span>/</span><span class="cur">${SN.esc(j.season)}</span></span></div></div>
@@ -16,19 +17,23 @@
             <p class="eyebrow">${SN.esc(j.season)} · ${SN.esc(j.issue)}</p>
             <h1>${SN.esc(j.theme)}</h1>
             <p class="lead" style="margin-top:10px">${SN.esc(j.intro)}</p>
-            <div class="jd-meta"><span>出刊 ${SN.date(j.date)}</span><span>${j.pages} 页</span><span>${arts.length} 篇文章</span><span>编辑 ${SN.esc(j.editor)}</span><span>${SN.esc(j.en)}</span></div>
+            <div class="jd-meta"><span>出刊 ${SN.date(j.date)}</span><span>${j.pages} 页</span><span>${arts.length} 篇文章${foldedCount ? `（${foldedCount} 篇已折叠）` : ''}</span><span>编辑 ${SN.esc(j.editor)}</span><span>${SN.esc(j.en)}</span></div>
           </div>
         </div>
 
         <div class="journal-detail-layout">
           <div class="panel panel--flush">
             <div class="panel-head" style="padding:18px 22px;margin:0"><h3>本期目录</h3><span class="small muted">CONTENTS</span></div>
-            ${arts.map((a, i) => `
-              <a class="issue-toc-item" href="${SN.articleHref(a)}" target="_blank" rel="noopener">
-                <span class="page-no">${String((i + 1) * 18).padStart(3, '0')}</span>
+            ${foldedCount ? `<div class="notice" style="margin:14px 22px 0">有 ${foldedCount} 篇文章因你的拉黑设置被折叠。<a class="text-link" href="settings.html#blocks">前往设置解除拉黑 ${SN.icon('arrow')}</a></div>` : ''}
+            ${arts.map((a, i) => {
+              const body = `<span class="page-no">${String((i + 1) * 18).padStart(3, '0')}</span>
                 <div class="toc-main"><div class="toc-kicker">${SN.zoneTag(a.zone)}<span>${SN.esc(a.author.name)}</span><span>·</span><span>${a.author.kind === 'virtual' ? '虚拟身份' : '本尊'}</span></div><h3>${SN.esc(a.title)}</h3><p>${SN.esc(a.abstract)}</p></div>
-                <span class="toc-score">${SN.score(a.up, a.down).toFixed(1)}</span>
-              </a>`).join('')}
+                <span class="toc-score">${SN.score(a.up, a.down).toFixed(1)}</span>`;
+              if (SN.articleBlocked(a)) {
+                return `<details class="toc-folded" style="border-top:1px solid var(--rule)"><summary style="padding:14px 22px;cursor:pointer;color:var(--ink-3);font-size:11px">第 ${i + 1} 篇 · 因拉黑设置已折叠，点击展开</summary><a class="issue-toc-item" href="${SN.articleHref(a)}" target="_blank" rel="noopener" style="border-top:1px solid var(--rule)">${body}</a></details>`;
+              }
+              return `<a class="issue-toc-item" href="${SN.articleHref(a)}" target="_blank" rel="noopener">${body}</a>`;
+            }).join('')}
           </div>
           <aside class="journal-detail-side">
             <div class="panel">

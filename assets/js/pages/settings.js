@@ -1,4 +1,4 @@
-﻿(function () {
+(function () {
   const SN = window.SN;
 
   function openAppealModal() {
@@ -41,6 +41,43 @@
     });
   }
 
+  async function loadBlockedUsers() {
+    const mount = document.getElementById('settings-block-list');
+    if (!mount) return;
+    if (!SN.apiMode) {
+      const users = (SN.store ? SN.store.getBlocks() : []).map((id) => SN.person(id) || (SN.data.users && SN.data.users[id])).filter(Boolean);
+      renderBlockedUsers(mount, users);
+      return;
+    }
+    try {
+      const res = await SN.api.get('/api/me/blocks');
+      renderBlockedUsers(mount, res.users || []);
+    } catch (error) {
+      mount.innerHTML = `<div class="notice">拉黑名单读取失败：${SN.esc(error.message || '请稍后重试。')}</div>`;
+    }
+  }
+
+  function renderBlockedUsers(mount, users) {
+    if (!users.length) {
+      mount.innerHTML = '<p class="small muted" style="margin:0">你还没有拉黑任何用户。</p>';
+      return;
+    }
+    mount.innerHTML = users.map((u) => `<div class="row-between" style="gap:12px;padding:10px 0;border-top:1px solid var(--rule)">
+      <div class="row" style="gap:9px;min-width:0">${SN.avatar(u.name, u.color || 'c1', 'sm')}<div><strong style="font-size:12px">${SN.esc(u.name)}</strong><div class="tiny muted">@${SN.esc(u.handle || u.id)}${u.blockedAt ? ' · 拉黑于 ' + SN.esc(String(u.blockedAt).slice(0, 10)) : ''}</div></div></div>
+      <button class="btn btn--quiet btn--sm" type="button" data-unblock-user="${SN.esc(u.id)}">解除拉黑</button>
+    </div>`).join('');
+    SN.qsa('[data-unblock-user]', mount).forEach((b) => b.addEventListener('click', async () => {
+      b.disabled = true;
+      try {
+        await SN.store.unblock(b.dataset.unblockUser);
+        SN.toast('已解除拉黑');
+        await loadBlockedUsers();
+      } catch (error) {
+        b.disabled = false;
+      }
+    }));
+  }
+
   window.SN_PAGE = function () {
     if (!SN.auth.isLoggedIn()) { document.getElementById('main').innerHTML = SN.auth.gate('登录后修改设置', '该页面包含账号相关内容，登录后即可查看和操作。'); return; }
     const me = SN.auth.user();
@@ -52,7 +89,7 @@
       </section>
       <div class="container settings-layout">
         <aside class="settings-nav">
-          <a class="is-active" href="#account">账号资料</a><a href="#privacy">隐私</a><a href="#reading">阅读偏好</a><a href="#notifications">通知</a><a href="#security">安全</a><a href="#data">数据与账号</a>
+          <a class="is-active" href="#account">账号资料</a><a href="#privacy">隐私</a><a href="#blocks">拉黑名单</a><a href="#reading">阅读偏好</a><a href="#notifications">通知</a><a href="#security">安全</a><a href="#data">数据与账号</a>
         </aside>
         <div>
           <section class="settings-section" id="account">
@@ -77,6 +114,11 @@
               <label class="check"><input type="checkbox" checked>允许其他用户给我发私信</label>
               <label class="check"><input type="checkbox">在作者栏显示“最近活跃”状态</label>
             </div>
+          </section>
+
+          <section class="settings-section" id="blocks">
+            <h2>拉黑名单</h2><p class="sub">拉黑后，对方不能查看你的主页，不会出现在你的推荐和检索结果中；季刊中的文章会被折叠。解除后这些限制立即消失。</p>
+            <div id="settings-block-list" class="small muted">加载中…</div>
           </section>
 
           <section class="settings-section" id="reading">
@@ -170,6 +212,7 @@
       if (SN.apiMode) { location.reload(); return; }
       SN.toast('已恢复上次保存的设置');
     }));
+    loadBlockedUsers();
   };
 })();
 

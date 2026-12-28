@@ -3,7 +3,7 @@
   const d = SN.data;
 
   window.SN_PAGE = function () {
-    const featured = d.articles.filter((a) => a.status !== '待审核' && a.status !== '锁定');
+    const featured = d.articles.filter((a) => a.status !== '待审核' && a.status !== '锁定' && !SN.articleBlocked(a));
     const recs = featured.slice().sort((a, b) => SN.score(b.up, b.down) - SN.score(a.up, a.down)).slice(0, 6);
     const latest = featured.slice().sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
     const call = d.currentCall;

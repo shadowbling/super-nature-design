@@ -164,6 +164,22 @@
       }
       return next;
     },
+    async unblock(id) {
+      if (!id || !state.blocks.includes(id)) return false;
+      const before = clone(state);
+      state.blocks = state.blocks.filter((x) => x !== id);
+      save();
+      if (apiMode) {
+        try {
+          await SN.api.del('/api/users/' + encodeURIComponent(id) + '/block');
+        } catch (error) {
+          rollbackRestore(before);
+          failToast(error);
+          throw error;
+        }
+      }
+      return true;
+    },
 
     /* ---------- article reactions ---------- */
     stats(article) {

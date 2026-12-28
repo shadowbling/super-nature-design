@@ -59,6 +59,7 @@ node server/index.js
 - 管理员季刊：`POST /api/admin/journals`（新建期目）、`PATCH /api/admin/journals/:id`（修改简介 / 征稿要求 / 状态 / 卷首语等，发布时通知收录作者和订阅者）、`POST /api/admin/journals/:id/submissions/:submissionId/review`（收录 / 不收录，自动拦截一稿多录并通知作者）、`POST /api/admin/journals/:id/articles`（手动加入已发布文章）、`DELETE /api/admin/journals/:id/articles/:articleId`（从目录移除）、`POST /api/admin/journals/:id/articles/reorder`（调整目录顺序）
 - 管理员账号状态：`POST /api/admin/admins/:id/status`（启用 / 停用，停用会立即清除会话；不能停用自己或最后一个可用的超级管理员）
 - 管理员角色权限：`PATCH /api/admin/roles/:id`（仅超级管理员；校验权限目录；超级管理员与系统模块角色不可改）、`POST /api/admin/roles`（新建自定义角色）、`DELETE /api/admin/roles/:id`（预置角色和仍有成员的角色不可删除）。`/api/admin/bootstrap` 会按 `read` 权限过滤模块数据，前端导航和页面也会按权限隐藏 / 拒绝访问
+- 管理员密码：`POST /api/admin/auth/password`（本人改密，新密码至少 8 位，保留当前会话并注销其他会话）、`POST /api/admin/admins/:id/password`（超级管理员重置其他管理员密码，清空对方全部会话）
 
 ## 数据库
 
@@ -73,7 +74,7 @@ node server/index.js
 
 关键约束：一人对一篇文章只有一条 reaction；收藏/关注/拉黑复合主键；文章编号唯一；`journal_articles.article_id` 唯一；身份使用 `author_identity_id` 外键而不是复制作者名字；删除采用 `deleted_at` 软删除。
 
-> 当前稿件显示、评分和文章编号以数据库为准。原型阶段导入的浏览/赞踩数字作为历史基数保留。用户处置（警告 / 限流 / 封禁 / 身份冻结）、举报与申诉复核、公告消息投递、评分规则版本、管理员角色调整与权限矩阵、浏览历史、用户申诉、季刊期目编辑与应征稿件审核均已接入；季刊文章顺序调整（上移/下移）、手动加入/移除、真实关注名单与隐私 / 拉黑访问保护、公开收藏夹已实现；自定义角色创建 / 删除已接入；收藏夹分组、联合投稿与邮箱/手机验证等仍在继续接入。
+> 当前稿件显示、评分和文章编号以数据库为准。原型阶段导入的浏览/赞踩数字作为历史基数保留。用户处置（警告 / 限流 / 封禁 / 身份冻结）、举报与申诉复核、公告消息投递、评分规则版本、管理员角色调整与权限矩阵、浏览历史、用户申诉、季刊期目编辑与应征稿件审核均已接入；季刊文章顺序调整（上移/下移）、手动加入/移除、真实关注名单与隐私 / 拉黑访问保护、公开收藏夹已实现；自定义角色创建 / 删除、管理员自助改密与超级管理员重置也已接入；收藏夹分组、联合投稿与邮箱/手机验证等仍在继续接入。
 
 ## 管理员账号
 

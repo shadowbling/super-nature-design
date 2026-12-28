@@ -3,7 +3,7 @@
 const crypto = require('node:crypto');
 const { db, nowIso, randomId, transaction } = require('../db');
 const { AppError, sendJson, readJsonBody, optionalString, requireString } = require('../http');
-const { requireAdmin, requirePermission, adminPermissions, hashPassword } = require('../auth');
+const { requireAdmin, requirePermission, adminPermissions, hashPassword, verifyPassword, ADMIN_COOKIE, sessionToken, hashToken } = require('../auth');
 const { buildSnapshot, currentRule, qualityFor, fmtDate, fmtDateTime, relativeTime, parseJson, articleUiStatus } = require('../domain');
 const { adminJson } = require('./auth');
 const moderation = require('../moderation');
@@ -379,6 +379,49 @@ function register(router) {
   router.add('GET', '/api/admin/bootstrap', async (ctx) => {
     const admin = requireAdmin(ctx.req);
     return sendJson(ctx.res, 200, { admin: adminJson(admin), data: adminBootstrap(admin) });
+  });
+
+  router.add('POST', '/api/admin/auth/password', async (ctx) => {
+    const admin = requireAdmin(ctx.req);
+    const body = await readJsonBody(ctx.req);
+    const currentPassword = requireString(body.currentPassword, '当前密码', 1, 128);
+    const newPassword = requireString(body.newPassword, '新密码', 8, 128);
+    if (body.confirmPassword != null && String(body.confirmPassword) !== newPassword) {
+      throw new AppError(422, 'password_mismatch', '两次输入的新密码不一致');
+    }
+    if (!verifyPassword(currentPassword, admin.password_hash)) throw new AppError(403, 'wrong_password', '当前密码不正确');
+    if (currentPassword === newPassword) throw new AppError(422, 'same_password', '新密码不能与当前密码相同');
+    const now = nowIso();
+    const token = sessionToken(ctx.req, ADMIN_COOKIE);
+    const keepHash = token ? hashToken(token) : null;
+    transaction(() => {
+      db.prepare('UPDATE admins SET password_hash=?, updated_at=? WHERE id=?').run(hashPassword(newPassword), now, admin.id);
+      if (keepHash) db.prepare('DELETE FROM admin_sessions WHERE admin_id=? AND token_hash<>?').run(admin.id, keepHash);
+      else db.prepare('DELETE FROM admin_sessions WHERE admin_id=?').run(admin.id);
+      addAudit(admin, '修改管理员密码', 'admin', admin.id, admin.display_name, null, null, '本人修改', ctx.req);
+    });
+    return sendJson(ctx.res, 200, { ok: true });
+  });
+
+  router.add('POST', '/api/admin/admins/:id/password', async (ctx) => {
+    const admin = requireAdmin(ctx.req);
+    requireSuper(admin);
+    const target = db.prepare('SELECT * FROM admins WHERE id=?').get(ctx.params.id);
+    if (!target) throw new AppError(404, 'admin_not_found', '管理员不存在');
+    if (target.id === admin.id) throw new AppError(422, 'use_self_password', '修改自己的密码请使用“改密”入口');
+    const body = await readJsonBody(ctx.req);
+    const newPassword = requireString(body.newPassword, '新密码', 8, 128);
+    if (body.confirmPassword != null && String(body.confirmPassword) !== newPassword) {
+      throw new AppError(422, 'password_mismatch', '两次输入的新密码不一致');
+    }
+    if (verifyPassword(newPassword, target.password_hash)) throw new AppError(422, 'same_password', '新密码不能与当前密码相同');
+    const now = nowIso();
+    transaction(() => {
+      db.prepare('UPDATE admins SET password_hash=?, updated_at=? WHERE id=?').run(hashPassword(newPassword), now, target.id);
+      db.prepare('DELETE FROM admin_sessions WHERE admin_id=?').run(target.id);
+      addAudit(admin, '重置管理员密码', 'admin', target.id, target.display_name, null, null, null, ctx.req);
+    });
+    return sendJson(ctx.res, 200, { ok: true });
   });
 
   router.add('POST', '/api/admin/articles/:id/review', async (ctx) => {

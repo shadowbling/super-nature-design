@@ -103,7 +103,7 @@
       <nav class="admin-nav" aria-label="后台导航">
         ${visibleNavGroups().map((g) => `<div class="nav-group"><div class="nav-group__label">${g.label}</div>${g.items.map(([k, label, icon, n]) => `<a class="side-link${k === current ? ' is-active' : ''}" href="${k === 'dashboard' ? 'index.html' : k + '.html'}">${SN.icon(icon)}<span>${label}</span>${n ? `<span class="n">${n}</span>` : ''}</a>`).join('')}</div>`).join('')}
       </nav>
-      <div class="admin-side__foot">${SN.avatar(SN.adminUser ? SN.adminUser.name : '用户10086', 'c1', 'sm')}<div class="who"><strong>${SN.esc(SN.adminUser ? SN.adminUser.name : '用户10086')}</strong><span>${SN.esc(String(SN.adminUser ? SN.adminUser.role : 'SUPER ADMIN').toUpperCase())}</span></div><a href="../index.html">前台</a><button class="admin-logout" type="button" data-admin-logout>退出</button></div>
+      <div class="admin-side__foot">${SN.avatar(SN.adminUser ? SN.adminUser.name : '用户10086', 'c1', 'sm')}<div class="who"><strong>${SN.esc(SN.adminUser ? SN.adminUser.name : '用户10086')}</strong><span>${SN.esc(String(SN.adminUser ? SN.adminUser.role : 'SUPER ADMIN').toUpperCase())}</span></div><a href="../index.html">前台</a><button class="admin-logout" type="button" data-admin-password>改密</button><button class="admin-logout" type="button" data-admin-logout>退出</button></div>
     </aside>`;
 
   const topbar = () => `
@@ -366,7 +366,7 @@
     const isSuper = SN.adminUser && SN.adminUser.role === '超级管理员';
     const logs = admin.audit.filter((l) => l.actor === a.name || (isSystem && l.actor === '系统'));
     const logins = admin.loginRecords.filter((l) => l.adminId === a.id);
-    return `${pageHead(`<a class="btn btn--ghost btn--sm" href="roles.html">${SN.icon('arrow')}返回管理员列表</a>${!isSystem && isSuper ? `<button class="btn btn--sm" type="button" data-adjust-id="${SN.esc(a.id)}">${SN.icon('edit')}调整等级</button>${a.id !== (SN.adminUser && SN.adminUser.id) ? `<button class="btn btn--ghost btn--sm" type="button" data-admin-status-toggle="${SN.esc(a.id)}" data-admin-status="${a.status === '正常' ? 'disabled' : 'active'}">${a.status === '正常' ? '停用账号' : '启用账号'}</button>` : ''}` : ''}`)}
+    return `${pageHead(`<a class="btn btn--ghost btn--sm" href="roles.html">${SN.icon('arrow')}返回管理员列表</a>${!isSystem && isSuper ? `<button class="btn btn--sm" type="button" data-adjust-id="${SN.esc(a.id)}">${SN.icon('edit')}调整等级</button>${a.id !== (SN.adminUser && SN.adminUser.id) ? `<button class="btn btn--ghost btn--sm" type="button" data-reset-admin-password="${SN.esc(a.id)}">重置密码</button><button class="btn btn--ghost btn--sm" type="button" data-admin-status-toggle="${SN.esc(a.id)}" data-admin-status="${a.status === '正常' ? 'disabled' : 'active'}">${a.status === '正常' ? '停用账号' : '启用账号'}</button>` : ''}` : ''}`)}
       <div class="dash-grid">
         ${card(isSystem ? '系统模块' : '管理员信息', isSystem ? '不计入登录记录，展示运行时间、更新记录与现状' : '账号与权限概况', `<div class="row" style="gap:14px;align-items:flex-start">${isSystem ? '<span class="avatar c1" style="width:56px;height:56px;font-size:20px">系</span>' : SN.avatar(a.name, 'c1', 'lg')}<div><div class="p-name" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="font-family:var(--serif);font-size:24px;margin:0">${SN.esc(a.name)}</h2>${isSystem ? '<span class="badge badge--ink">系统审核模块</span>' : `<span class="badge badge--gold">Lv.${a.level} · ${SN.esc(a.role)}</span>`}</div><p class="small muted" style="margin-top:6px">ID：${SN.esc(a.id)} · ${isSystem ? '系统模块' : '管理员账号'} · 状态：${SN.esc(a.status)}</p><p class="small" style="margin-top:10px;line-height:1.8">${isSystem ? '负责自动审核、评分判定、日志归档与消息触达，不参与人工登录。' : '该管理员可通过 /admin/ 专用入口登录；登录与操作均记录在后台。'}</p></div></div><dl class="data-list" style="margin-top:14px">${isSystem ? '' : `<div class="data-row"><dt>邮箱</dt><dd>${SN.esc(a.email || '—')}</dd></div><div class="data-row"><dt>加入时间</dt><dd>${SN.esc(a.since || '—')}</dd></div><div class="data-row"><dt>最近登录</dt><dd>${SN.esc(a.lastLogin || '—')}</dd></div>`}</dl>`, `<span class="status status--ok">${SN.esc(a.status)}</span>`)}
         ${isSystem ? card('当前运行现状', '系统模块', `<dl class="data-list"><div class="data-row"><dt>运行时间</dt><dd>${SN.esc(admin.systemInfo.uptime)}</dd></div><div class="data-row"><dt>系统版本</dt><dd>${SN.esc(admin.systemInfo.version)}</dd></div><div class="data-row"><dt>最近更新</dt><dd>${SN.esc(admin.systemInfo.lastUpdate)}</dd></div><div class="data-row"><dt>下次任务</dt><dd>${SN.esc(admin.systemInfo.nextJob)}</dd></div><div class="data-row"><dt>负责模块</dt><dd>${SN.esc(admin.systemInfo.modules)}</dd></div><div class="data-row"><dt>现状</dt><dd><span class="status status--ok">${SN.esc(admin.systemInfo.status)}</span></dd></div></dl>`, '') : card('登录记录', '所有后台登录都会留痕', `<div class="table-wrap"><table class="table"><thead><tr><th>时间</th><th>设备</th><th>IP</th><th>结果</th></tr></thead><tbody>${logins.length ? logins.map((l) => `<tr><td class="mono" style="font-size:9px;white-space:nowrap">${SN.esc(l.time)}</td><td>${SN.esc(l.device)}</td><td class="mono" style="font-size:9px">${SN.esc(l.ip)}</td><td><span class="status status--ok">${SN.esc(l.result)}</span></td></tr>`).join('') : '<tr><td colspan="4"><span class="tiny muted">暂无登录记录</span></td></tr>'}</tbody></table></div>`, '', true)}
@@ -547,6 +547,7 @@
     }));
     SN.qsa('[data-issue-toc]').forEach((b) => b.addEventListener('click', () => openJournalToc(b.dataset.issueToc)));
     SN.qsa('[data-admin-status-toggle]').forEach((b) => b.addEventListener('click', () => openAdminStatusConfirm(b.dataset.adminStatusToggle, b.dataset.adminStatus)));
+    SN.qsa('[data-reset-admin-password]').forEach((b) => b.addEventListener('click', () => openResetAdminPasswordModal(b.dataset.resetAdminPassword)));
     SN.qsa('[data-submission-review]').forEach((b) => b.addEventListener('click', () => {
       const sub = (admin.journalSubmissions || []).find((s) => s.id === b.dataset.submissionId);
       if (sub) openSubmissionReview(sub, b.dataset.submissionReview);
@@ -770,6 +771,72 @@
         SN.toast('处罚已撤销');
         setTimeout(() => location.reload(), 350);
       } catch (error) { btn.disabled = false; SN.toast(error.message || '撤销失败'); }
+    });
+  }
+
+  function openAdminPasswordModal() {
+    if (!SN.adminServerMode) { SN.toast('修改后台密码需要连接服务器'); return; }
+    SN.openModal(`<p class="eyebrow">SECURITY</p><h2 style="margin-top:8px">修改后台密码</h2><p class="m-sub">修改后，其他设备上的后台登录会话会立即失效，当前设备保持登录。</p>
+      <form class="auth-form" data-admin-password-form>
+        <div class="field"><label>当前密码</label><input class="input" type="password" name="currentPassword" autocomplete="current-password" required></div>
+        <div class="field"><label>新密码（至少 8 位）</label><input class="input" type="password" name="newPassword" minlength="8" autocomplete="new-password" required></div>
+        <div class="field"><label>确认新密码</label><input class="input" type="password" name="confirmPassword" minlength="8" autocomplete="new-password" required></div>
+        <p class="tiny" style="color:var(--danger);min-height:16px" data-admin-password-error></p>
+        <div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn btn--accent" type="submit">修改密码</button></div>
+      </form>`);
+    const form = SN.qs('[data-admin-password-form]');
+    if (!form) return;
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const currentPassword = form.querySelector('[name="currentPassword"]').value;
+      const newPassword = form.querySelector('[name="newPassword"]').value;
+      const confirmPassword = form.querySelector('[name="confirmPassword"]').value;
+      const err = form.querySelector('[data-admin-password-error]');
+      if (newPassword.length < 8) { err.textContent = '新密码至少需要 8 位'; return; }
+      if (newPassword !== confirmPassword) { err.textContent = '两次输入的新密码不一致'; return; }
+      const submit = form.querySelector('button[type="submit"]');
+      submit.disabled = true;
+      try {
+        await SN.adminApi.post('/api/admin/auth/password', { currentPassword, newPassword, confirmPassword });
+        SN.closeModal();
+        SN.toast('后台密码已修改，当前设备保持登录');
+      } catch (error) {
+        submit.disabled = false;
+        err.textContent = error.message || '修改密码失败';
+      }
+    });
+  }
+
+  function openResetAdminPasswordModal(id) {
+    if (!SN.adminServerMode) { SN.toast('重置管理员密码需要连接服务器'); return; }
+    const target = (admin.admins || []).find((a) => a.id === id);
+    if (!target) { SN.toast('管理员不存在'); return; }
+    SN.openModal(`<h2>重置管理员密码</h2><p class="m-sub">为「${SN.esc(target.name)}」设置新的后台登录密码。保存后该管理员已有的后台会话会全部失效。</p>
+      <form class="auth-form" data-reset-admin-password-form>
+        <div class="field"><label>新密码（至少 8 位）</label><input class="input" type="password" name="newPassword" minlength="8" autocomplete="new-password" required></div>
+        <div class="field"><label>确认新密码</label><input class="input" type="password" name="confirmPassword" minlength="8" autocomplete="new-password" required></div>
+        <p class="tiny" style="color:var(--danger);min-height:16px" data-reset-password-error></p>
+        <div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn btn--accent" type="submit">重置密码</button></div>
+      </form>`);
+    const form = SN.qs('[data-reset-admin-password-form]');
+    if (!form) return;
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const newPassword = form.querySelector('[name="newPassword"]').value;
+      const confirmPassword = form.querySelector('[name="confirmPassword"]').value;
+      const err = form.querySelector('[data-reset-password-error]');
+      if (newPassword.length < 8) { err.textContent = '新密码至少需要 8 位'; return; }
+      if (newPassword !== confirmPassword) { err.textContent = '两次输入的新密码不一致'; return; }
+      const submit = form.querySelector('button[type="submit"]');
+      submit.disabled = true;
+      try {
+        await SN.adminApi.post('/api/admin/admins/' + encodeURIComponent(target.id) + '/password', { newPassword, confirmPassword });
+        SN.closeModal();
+        SN.toast('管理员密码已重置');
+      } catch (error) {
+        submit.disabled = false;
+        err.textContent = error.message || '重置密码失败';
+      }
     });
   }
 
@@ -1230,6 +1297,7 @@
     if (menuBtn) menuBtn.addEventListener('click', () => document.getElementById('admin-side').classList.toggle('open'));
     document.addEventListener('click', (e) => {
       if (e.target.closest('[data-close]')) SN.closeModal();
+      if (e.target.closest('[data-admin-password]')) { e.preventDefault(); openAdminPasswordModal(); }
       if (e.target.closest('[data-admin-logout]')) {
         if (SN.adminServerMode) {
           SN.adminApi.post('/api/admin/auth/logout', {}).finally(() => location.reload());

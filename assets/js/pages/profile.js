@@ -2,9 +2,10 @@
   const SN = window.SN;
   const d = SN.data;
   const params = new URLSearchParams(location.search);
-  const targetId = params.get('id') || 'u10086';
-  const isSelf = targetId === 'u10086';
-  const user = SN.person(targetId) || d.users.u10086;
+  const meId = SN.auth.currentUserId();
+  const targetId = params.get('id') || meId || 'u10086';
+  const isSelf = !!meId && targetId === meId;
+  const user = SN.person(targetId) || d.users[targetId] || d.users[meId] || d.users.u10086;
 
   const themes = ['forest', 'vermilion', 'indigo', 'gold', 'violet'];
   const patterns = ['grid', 'ridge', 'stars'];
@@ -26,7 +27,11 @@
   }
 
   function worksFor(user) {
-    return d.articles.filter((a) => a.author.name === user.name && a.status !== '待审核');
+    const list = d.articles.filter((a) => {
+      if (a.ownerUserId) return a.ownerUserId === user.id;
+      return a.author && a.author.name === user.name;
+    });
+    return isSelf ? list : list.filter((a) => a.status !== '待审核' && a.status !== '已退回' && a.status !== '已隐藏' && a.status !== '已撤回');
   }
 
   function quoteFor(user) {
@@ -52,7 +57,7 @@
     const fallback = d.users.palala;
     const worksCount = user.works != null ? user.works : works.length;
     const followers = user.followers || 0;
-    const following = isSelf && SN.store ? SN.store.getFollows().length : (user.following || 0);
+    const following = user.following || 0;
     const likes = works.reduce((s, a) => s + (SN.store ? SN.store.stats(a).up : a.up), 0);
     const isFollowing = !isSelf && SN.store ? SN.store.isFollowing(user.id) : false;
     const isBlocked = !isSelf && SN.store ? SN.store.isBlocked(user.id) : false;

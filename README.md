@@ -1,6 +1,6 @@
 ﻿# Super Nature · 设计原型 v3
 
-虚构设定文献库。第三版按照 2026-12-13 新版设计稿重做，前台 20 页 + 管理后台 11 页 + 评审索引，共 32 个页面。
+虚构设定文献库。第三版按照 2026-12-13 新版设计稿重做，前台 20 页 + 管理后台 11 页 + 评审索引，共 32 个页面；已接入真实 Node 后端与 SQLite 数据库。
 
 ## 在线访问
 
@@ -60,7 +60,7 @@ GitHub 仓库：https://github.com/shadowbling/super-nature-design
 4. 点赞/点踩计数、收藏、订阅、关注现在统一经过 `assets/js/store.js` 持久化：文章阅读页收藏会进入收藏夹，取消收藏会在收藏夹消失；订阅作者会进入关注列表；关注/取关刷新后保持；关注列表只显示真正关注的人。
 5. 文章阅读页浏览器标签标题改为文章标题（`文章标题 · Super Nature`）。
 6. 阅读页关键词从右侧栏移到摘要下方，按“摘要 → 关键词 → 正文”的文献结构排列。
-7. 评论/回复不再显示“等待管理员审核”，改为发布后即时展示（前端模拟 AI 敏感词检测）。真实后端仍应保留 AI 审核与人工复核边界。
+7. 评论/回复不再显示“等待管理员审核”，改为发布后即时展示；真实 AI 审核与人工复核边界仍待接入（当前为前端敏感词提示）。
 8. 投稿页可正常进入确认发布弹窗；当前静态原型只做到提交确认，真实文章入库仍需后端接口。
 9. 身份编辑、身份删除、身份新建和文章署名变化写入本地数据层，刷新后保持；文章署名会随身份名变更同步。
 10. 新增 `assets/js/store.js`（版本化本地数据层）与 [数据兼容与迁移说明](DATA_COMPATIBILITY.md)，后续接数据库时按说明迁移，不要把原型字段直接当生产表结构。
@@ -99,21 +99,30 @@ GitHub 仓库：https://github.com/shadowbling/super-nature-design
 
 设计 token 见 `assets/css/tokens.css`；基础版式、组件、前台页面、后台页分别位于 `base.css` / `components.css` / `pages.css` / `admin.css`，跨页修正与反馈新增样式在 `polish.css` / `feedback.css`。
 
+## 后端与数据库
+
+真实后端代码在 `server/`，使用 Node.js 内置 `node:sqlite`，无第三方依赖。数据库结构、已实现 API、管理员种子账号和部署注意事项见 [server/README.md](server/README.md)。
+
+已接入的核心链路：注册 / 登录 / 退出、用户资料与身份、真实投稿（文件上传 + DOCX 文本抽取 + 待审核状态）、文章审核（后台真实登录与通过 / 打回 / 降区）、评论与回复、点赞点踩、收藏、关注、拉黑、季刊应征、站内通知、私信、频道发帖与回复、举报工单、管理员日志。原型阶段的文章、用户、身份、季刊和通知已导入数据库；尚未迁移的后台子模块仍保留界面原型状态。
+
 ## 本地运行
 
-无需安装依赖，Node.js 22.5+：
+无需安装依赖，Node.js 22.5+（需要 `node:sqlite`）。先启动 API，再启动静态站点：
 
 ```bash
-node server.js
+node server/index.js   # API: http://127.0.0.1:3002
+node server.js         # 静态站点: http://127.0.0.1:8890，并代理 /api
 ```
 
-访问 http://127.0.0.1:8890。端口可用 `PORT` 环境变量覆盖。
+访问 http://127.0.0.1:8890。端口可用 `PORT` / `SN_PORT` 环境变量覆盖。首次启动 API 会从 `server/seed-data.json` 自动建库并导入初始化数据。
+
+> GitHub Pages 镜像没有 Node API，会自动退回浏览器本地演示模式；`var/` 下的数据库和上传文件不提交到仓库。
 
 ## 原型范围
 
-- 所有文章、作者、身份、季刊、通知、后台工单均为虚构示例，集中在 `assets/js/data.js`。
-- 登录、投稿、审核、点赞、收藏、举报等交互为前端模拟；刷新后重置。
-- 当前版本用于设计评审，不连接后端；字段与页面结构已按新版设计稿预留，后续可接 API。
+- 初始文章、作者、身份、季刊、通知等为虚构示例，可导入真实数据库；真实注册用户的投稿、评论、身份、收藏与关系数据由后端保存。
+- 已接入的交互通过 `/api/*` 写入 SQLite；只有 GitHub Pages / 离线镜像退回 `assets/js/data.js` + localStorage 的演示模式。
+- 设计稿中的部分后台子模块（用户处置、举报工单流转、季刊编辑、公告模板、评分参数版本等）已建表，接口与界面仍在继续迁移。
 
 ## 项目结构
 
@@ -125,8 +134,10 @@ profile.html / identities.html / favorites.html / history.html / mailbox.html / 
 admin/            管理后台 10 页
 review.html       评审索引
 assets/css/       tokens / base / layout / components / pages / admin / polish
-assets/js/        data / ui / app / pages/* / admin
-server.js         零依赖静态服务器
+assets/js/        data / api / admin-api / store / ui / app / pages/* / admin
+server/           真实 API、SQLite schema、seed 与管理员接口
+var/              SQLite 数据库与上传文件（运行时生成，已 gitignore）
+server.js         零依赖静态服务器 + /api 开发代理
 shots/            本轮设计验收截图
 _old_20261213/    旧版归档（可删除）
 ```

@@ -112,6 +112,7 @@
     SN.qsa('[data-open-notice]').forEach((b) => b.addEventListener('click', () => {
       const n = d.notifications.find((x) => x.id === b.dataset.openNotice);
       if (!n) return;
+      if (SN.apiMode) SN.api.post('/api/notifications/' + encodeURIComponent(n.id) + '/read', {}).catch(() => {});
       n.unread = false;
       render();
       SN.openModal(`<p class="eyebrow">${SN.esc(n.kind)} · ${n.date}</p><h2 style="margin-top:8px">${SN.esc(n.title)}</h2><p class="m-sub">来自 ${SN.esc(n.from)}</p><div style="font-size:13px;line-height:1.9;color:var(--ink-2)"><p>${SN.esc(n.body)}</p></div><div class="row" style="justify-content:flex-end;margin-top:22px"><button class="btn btn--ghost" type="button" data-close>关闭</button><a class="btn" href="${n.kind === '季刊' ? 'journals.html' : n.kind === '论战' ? 'debate.html' : 'article.html?id=a1'}">前往查看</a></div>`);
@@ -167,10 +168,21 @@
     if (box) box.scrollTop = box.scrollHeight;
     const form = document.getElementById('dm-form');
     const input = document.getElementById('dm-input');
-    if (form && input) form.addEventListener('submit', (e) => {
+    if (form && input) form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const text = input.value.trim();
       if (!text) return;
+      if (SN.apiMode) {
+        try {
+          await SN.api.post('/api/conversations/' + encodeURIComponent(conv.userId) + '/messages', { body: text });
+          conv.messages.push({ from: 'me', text, time: '刚刚' });
+          conv.time = '刚刚';
+          input.value = '';
+          render();
+          SN.toast('已发送');
+        } catch (error) { SN.toast(error.message || '发送失败'); }
+        return;
+      }
       conv.messages.push({ from: 'me', text, time: '刚刚' });
       conv.time = '刚刚';
       input.value = '';
@@ -183,7 +195,7 @@
     const report = SN.qs('[data-chat-report]');
     if (report) report.addEventListener('click', () => {
       const other = SN.person(conv.userId);
-      SN.openReportModal(other ? other.name : '该用户');
+      SN.openReportModal({ targetType: 'user', targetId: conv.userId, label: other ? other.name : '该用户' });
     });
     const block = SN.qs('[data-chat-block]');
     if (block) block.addEventListener('click', () => {
@@ -201,11 +213,23 @@
     if (!cr) return;
     const form = document.getElementById('channel-reply-form');
     const input = document.getElementById('channel-reply-input');
-    if (form && input) form.addEventListener('submit', (e) => {
+    if (form && input) form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const text = input.value.trim();
       if (!text) return;
-      cr.replies.push({ name: '用户10086', color: 'c1', time: '刚刚', text, likes: 0 });
+      if (SN.apiMode) {
+        try {
+          await SN.api.post('/api/posts/' + encodeURIComponent(cr.postId) + '/comments', { content: text });
+          const me = SN.auth.user();
+          cr.replies.push({ name: me ? me.name : '用户', color: me ? me.color : 'c1', time: '刚刚', text, likes: 0 });
+          input.value = '';
+          render();
+          SN.toast('回复已发送');
+        } catch (error) { SN.toast(error.message || '回复失败'); }
+        return;
+      }
+      const me = SN.auth.user();
+      cr.replies.push({ name: me ? me.name : '用户', color: me ? me.color : 'c1', time: '刚刚', text, likes: 0 });
       input.value = '';
       render();
       SN.toast('回复已发送');

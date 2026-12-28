@@ -6,7 +6,7 @@
   let query = '';
   let followed = new Set(SN.store ? SN.store.getFollows() : ['palala', 'heimao', 'jingling']);
   const mutualBase = new Set(['palala', 'heimao']);
-  const me = d.users.u10086;
+  const me = SN.auth.user() || d.users.u10086;
 
   window.SN_PAGE = function () {
     if (!SN.auth.isLoggedIn()) { document.getElementById('main').innerHTML = SN.auth.gate('登录后查看关注与观众', '该页面包含账号相关内容，登录后即可查看和操作。'); return; }
@@ -14,7 +14,7 @@
   };
 
   function allPeople() {
-    return SN.allPeople().filter((p) => p.id !== 'u10086');
+    return SN.allPeople().filter((p) => p.id !== me.id);
   }
 
   function render() {
@@ -69,7 +69,7 @@
 
     SN.qsa('[data-tab]').forEach((b) => b.addEventListener('click', () => {
       tab = b.dataset.tab;
-      history.replaceState(null, '', 'connections.html?tab=' + tab + '&id=u10086');
+      history.replaceState(null, '', 'connections.html?tab=' + tab + '&id=' + encodeURIComponent(me.id));
       render();
     }));
     SN.qsa('[data-follow-user]').forEach((b) => b.addEventListener('click', () => {

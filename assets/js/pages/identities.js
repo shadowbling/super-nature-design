@@ -10,8 +10,11 @@
     render();
   };
 
+  function currentUser() { return SN.auth.user(); }
+
   function render() {
-    const mine = d.identities.filter((i) => i.owner === 'u10086');
+    const me = currentUser();
+    const mine = d.identities.filter((i) => i.owner === (me ? me.id : ''));
     const main = document.getElementById('main');
     main.innerHTML = `
       <section class="page-head">
@@ -25,7 +28,7 @@
       <div class="container" style="padding-top:30px">
         <div class="profile-grid" style="padding-top:0">
           <div>
-            <div class="simple-toolbar"><div class="left"><span>共 ${mine.length} 个身份</span><span>·</span><span>当前使用：用户10086（本尊）</span></div><div class="right"><span class="status status--ok">身份状态正常</span></div></div>
+            <div class="simple-toolbar"><div class="left"><span>共 ${mine.length} 个身份</span><span>·</span><span>当前账号：${SN.esc(me ? me.name : '')}（本尊）</span></div><div class="right"><span class="status status--ok">身份状态正常</span></div></div>
             <div class="identity-list" style="margin-top:14px">
               ${mine.map((i) => `<div class="identity-row">
                 ${SN.avatar(i.name, i.color)}
@@ -58,14 +61,15 @@
   }
 
   function openIdentity(identity) {
-    const mine = d.identities.filter((i) => i.owner === 'u10086');
+    const me = currentUser();
+    const mine = d.identities.filter((i) => i.owner === (me ? me.id : ''));
     const hasSelf = mine.some((i) => i.kind === 'self');
     const editing = !!identity;
     SN.openModal(`<p class="eyebrow">${editing ? 'EDIT IDENTITY' : 'NEW IDENTITY'}</p><h2 style="margin-top:8px">${editing ? '编辑身份' : '新建身份'}</h2>
       <p class="m-sub">${editing ? '修改名称与简介。身份类型创建后不可更改；本尊身份也不可删除。' : '虚拟身份用于 B、C、E 区投稿，以及 D 区中反驳虚拟身份的文章。'}</p>
       <form class="auth-form" data-identity-form>
         <div class="field"><label>身份名称</label><input class="input" name="name" value="${editing ? SN.esc(identity.name) : ''}" placeholder="例如：边境测绘员" required></div>
-        <div class="field"><label>身份类型</label><select class="select" name="kind" ${editing ? 'disabled' : ''}>
+        <div class="field"><label>身份类型</label><select class="select" name="kind" ${editing || SN.apiMode ? 'disabled' : ''}>
           <option value="virtual"${!editing || identity.kind === 'virtual' ? ' selected' : ''}>虚拟身份</option>
           <option value="self"${editing && identity.kind === 'self' ? ' selected' : ''} ${hasSelf && (!editing || identity.kind !== 'self') ? 'disabled' : ''}>本尊身份</option>
         </select><span class="hint">${editing ? '身份类型不可修改。' : hasSelf ? '每个账号只能有一个本尊身份，已存在时不可再建。' : '每个账号只能有一个本尊身份。'}</span></div>
@@ -73,11 +77,26 @@
         <div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn btn--accent" type="submit">${editing ? '保存修改' : '创建身份'}</button></div>
       </form>`);
     const form = SN.qs('[data-identity-form]');
-    if (form) form.addEventListener('submit', (e) => {
+    if (form) form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const name = (form.querySelector('[name="name"]').value || '').trim();
       const desc = (form.querySelector('[name="desc"]').value || '').trim();
       if (!name) { SN.toast('请填写身份名称'); return; }
+      if (SN.apiMode) {
+        try {
+          if (editing) {
+            if (identity.kind === 'virtual' && desc.length < 8) { SN.toast('虚拟身份简介至少需要 8 个字'); return; }
+            await SN.api.patch('/api/identities/' + encodeURIComponent(identity.id), { name, bio: desc });
+          } else {
+            if (desc.length < 8) { SN.toast('虚拟身份简介至少需要 8 个字'); return; }
+            await SN.api.post('/api/me/identities', { name, bio: desc });
+          }
+          SN.closeModal();
+          SN.toast(editing ? '身份信息已更新' : '身份已创建');
+          setTimeout(() => location.reload(), 300);
+        } catch (error) { SN.toast(error.message || '保存失败'); }
+        return;
+      }
       if (editing) {
         const oldName = identity.name;
         identity.name = name;
@@ -100,15 +119,9 @@
         const kind = hasSelf ? 'virtual' : (form.querySelector('[name="kind"]').value || 'virtual');
         const colors = ['c1', 'c2', 'c3', 'c4', 'c5'];
         d.identities.push({
-          id: 'i' + Date.now(),
-          name,
-          kind,
-          owner: 'u10086',
-          role: kind === 'virtual' ? '虚拟身份' : '本尊',
-          desc,
-          works: 0,
-          since: '2026-12-20',
-          color: colors[d.identities.length % colors.length]
+          id: 'i' + Date.now(), name, kind, owner: me ? me.id : 'u10086',
+          role: kind === 'virtual' ? '虚拟身份' : '本尊', desc, works: 0,
+          since: '2026-12-20', color: colors[d.identities.length % colors.length]
         });
         if (SN.store) SN.store.saveIdentities(d.identities);
         SN.toast('身份已创建');
@@ -119,10 +132,19 @@
   }
 
   function deleteIdentity(identity) {
-    SN.openModal(`<h2>删除身份「${SN.esc(identity.name)}」？</h2><p class="m-sub">删除后该身份不再是“可切换”，但已发表的文章仍保留在站内。${identity.works ? `该身份下有 ${identity.works} 篇作品，文章作者栏不会自动改名。` : ''}此操作不可撤销。</p>
+    SN.openModal(`<h2>删除身份「${SN.esc(identity.name)}」？</h2><p class="m-sub">删除后该身份不再是“可切换”，已发表文章仍保留在站内，作者署名会依次变为“佚名 + 六位随机编号”。${identity.works ? `该身份下有 ${identity.works} 篇作品。` : ''}此操作不可撤销。</p>
       <div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn btn--accent" type="button" data-confirm-delete>确认删除</button></div>`);
     const confirm = SN.qs('[data-confirm-delete]');
-    if (confirm) confirm.addEventListener('click', () => {
+    if (confirm) confirm.addEventListener('click', async () => {
+      if (SN.apiMode) {
+        try {
+          await SN.api.del('/api/identities/' + encodeURIComponent(identity.id));
+          SN.closeModal();
+          SN.toast('身份已删除');
+          setTimeout(() => location.reload(), 300);
+        } catch (error) { SN.toast(error.message || '删除失败'); }
+        return;
+      }
       d.identities = d.identities.filter((i) => i.id !== identity.id);
       if (SN.store) SN.store.saveIdentities(d.identities);
       SN.closeModal();

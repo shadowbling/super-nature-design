@@ -1,0 +1,90 @@
+# Super Nature API（真实后端）
+
+这是 Super Nature 的服务端实现。使用 Node.js 内置 HTTP 与 `node:sqlite`（SQLite + WAL），**没有第三方 npm 依赖**，便于在腾讯云轻量服务器上以独立 Node 项目运行。
+
+## 启动
+
+要求 Node.js ≥ 22.5（需要 `node:sqlite`；服务器 Node 22.21.1 可用）。
+
+```bash
+# 进入仓库根目录后
+node server/index.js
+```
+
+可选环境变量：
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `SN_PORT` | `3002` | API 监听端口（生产由 Nginx 反向代理 `/api/`） |
+| `SN_HOST` | `127.0.0.1` | 监听地址 |
+| `SN_DB_PATH` | `<repo>/var/supernature.db` | SQLite 数据库文件 |
+| `SN_UPLOAD_DIR` | `<repo>/var/uploads` | 投稿文件目录 |
+| `SN_COOKIE_SECURE` | 自动判断 `X-Forwarded-Proto` | 生产 HTTPS 下设为 `1` 可强制 Secure Cookie |
+| `SN_ALLOWED_ORIGINS` | 空 | 需要跨域时填逗号分隔的前端 origin |
+| `SN_SKIP_SEED` | 空 | 设为 `1` 跳过首次启动自动导入 |
+| `SN_SEED_USER_PASSWORD` | `123456` | 首次 seed 时普通演示账号的密码（仅首次建库生效） |
+| `SN_SEED_ADMIN_PASSWORD` | 同普通密码或 `123456` | 首次 seed 时管理员账号的密码（仅首次建库生效） |
+
+首次启动时若数据库为空，会自动从 `seed-data.json` 导入原设计原型的用户、身份、文章、季刊、频道与通知数据。已有用户时不会覆盖。
+
+## 已实现的核心 API
+
+- `GET /api/health` 健康检查
+- `GET /api/bootstrap` 前台启动数据（访客只返回已发布文章；登录后返回自己的待审核稿件；访客文章正文只返回前两段）
+- `POST /api/auth/register` / `POST /api/auth/login` / `POST /api/auth/logout` / `GET /api/auth/me`
+- `PATCH /api/me` 修改昵称、简介、展示称号、隐私设置，并同步本尊身份
+- `POST /api/me/identities`、`PATCH /api/identities/:id`、`DELETE /api/identities/:id`
+- `POST /api/users/:id/follow` / `DELETE`、`POST /api/users/:id/block` / `DELETE`
+- `GET /api/users/:id`、`GET /api/identities/:id`、跟随/关注列表
+- `GET /api/articles`（关键词、分区、题材、作者、编号、身份类型、评分、季刊、时间、排序、分页）
+- `GET /api/articles/:idOrNo`（阅读量、个人浏览记录、评论）
+- `POST /api/articles` 投稿（自动生成 `SN-分区-日期-NNNN` 编号；文件上传后抽取 DOCX 文本）；`PATCH /api/articles/:id` 重新送审；`DELETE /api/articles/:id` 作者撤回
+- `POST /api/articles/:id/react` 点赞/点踩（一人一票，切换计票，按公式重算评分与阈值通知）
+- `POST /api/articles/:id/favorite` 收藏切换
+- 评论：`GET/POST /api/articles/:id/comments`、`POST /api/posts/:id/comments`、`POST /api/comments/:id/react`、`POST /api/comments/:id/report`
+- 频道：`GET/POST /api/posts`、`GET /api/posts/:id`、`POST /api/posts/:id/like`
+- 季刊：`GET /api/journals`、`GET /api/journals/current`、`GET /api/journals/:id`、`POST /api/journals/:id/submissions`
+- 消息：`GET /api/notifications`、`POST /api/notifications/:id/read`、`POST /api/notifications/read-all`、`GET /api/conversations`、`POST /api/conversations/:userId/messages`、`POST /api/conversations/:id/read`
+- 举报：`POST /api/reports`
+- 文件：`POST /api/files`（Base64 JSON，≤25 MB，支持 PDF/DOCX/JPG/PNG/TXT/MD）；`GET /api/files/:id/raw`
+- 管理员：`POST /api/admin/auth/login`、`POST /api/admin/auth/logout`、`GET /api/admin/auth/me`、`GET /api/admin/bootstrap`、`POST /api/admin/articles/:id/review`（通过 / 打回 / A 区降区）
+
+## 数据库
+
+结构在 `schema.sql`，重点表：
+
+- 账号与权限：`users`、`user_sessions`、`login_records`、`identities`、`admins`、`admin_roles`、`admin_sessions`、`admin_login_records`
+- 文章：`articles`、`article_revisions`、`article_authors`、`article_tags`、`article_references`、`article_reactions`、`read_history`
+- 互动：`favorites`、`follows`、`blocks`、`comments`、`comment_reactions`、`posts`、`post_reactions`
+- 季刊：`journals`、`journal_articles`、`journal_submissions`
+- 消息与治理：`notifications`、`announcements`、`conversations`、`messages`、`reports`、`appeals`、`sanctions`、`audit_logs`
+- 评分与运维：`rule_versions`、`quality_events`、`files`、`notification_templates`、`search_logs`、`settings`
+
+关键约束：一人对一篇文章只有一条 reaction；收藏/关注/拉黑复合主键；文章编号唯一；`journal_articles.article_id` 唯一；身份使用 `author_identity_id` 外键而不是复制作者名字；删除采用 `deleted_at` 软删除。
+
+> 当前稿件显示、评分和文章编号以数据库为准。原型阶段导入的浏览/赞踩数字作为历史基数保留。管理员其他模块（用户处置、举报工单、季刊编辑、公告、规则版本等）的表结构已建好，后续接口和界面继续接入。
+
+## 管理员账号
+
+首次 seed 会创建管理员账号（密码均为 `123456`）：
+
+- `u10086` 超级管理员
+- `palala`、`heimao` 内容编辑
+- `jingling` 社区管理员
+- `qiao` 季刊编辑
+- `moss` 数据观察员
+- `airen` 实习审核
+
+生产部署时务必在首次建库前设置 `SN_SEED_ADMIN_PASSWORD`（建议同时设置 `SN_SEED_USER_PASSWORD`），不要把 `123456` 管理员密码直接暴露在公网。后台入口为 `/admin/`，使用独立的 `sn_admin_sid` Cookie，与前台登录隔离。
+
+修改管理员密码：
+
+```bash
+node server/admin-password.js u10086 '新的强密码'
+```
+
+管理员登录与操作会写入 `admin_login_records` / `audit_logs`。
+
+## 本地前端联调
+
+`server.js` 在 `127.0.0.1:8890` 提供静态站点，并将 `/api/*` 反向代理到 `127.0.0.1:3002`；前端的 `assets/js/api.js` 启动时读取 `/api/bootstrap`，之后通过 API 写入。生产环境由 Nginx 做同样的反向代理。

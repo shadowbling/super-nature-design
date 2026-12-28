@@ -10,6 +10,7 @@
     ] },
     { name: '绿叶教授', color: 'c3', time: '3 小时前', text: '补充一篇：SN-C-20261205-6M4P。失败批次记录写得像实验日志，但读到最后会发现顺序被作者动过。', likes: 4, replies: [] }
   ];
+  if (SN.apiMode) fallbackComments.length = 0;
   const scope = 'channel:' + post.id;
   let comments = SN.store ? SN.store.getComments(scope, fallbackComments) : fallbackComments;
 
@@ -49,7 +50,7 @@
 
           <section class="comment-section">
             <div class="section-head"><div><p class="eyebrow">REPLIES</p><h2>回复 <span class="small muted" id="channel-comment-count" style="font-family:var(--sans);font-weight:400">${commentCount()}</span></h2></div><span class="small muted">按时间排序</span></div>
-            <div class="comment-form">${SN.avatar('用户10086', 'c1')}<div style="flex:1"><textarea class="textarea" id="channel-reply-input" placeholder="回复这个帖子…"></textarea><div class="cf-foot"><span class="tiny muted">请针对内容，不要针对人。发布前会做 AI 敏感词检测。</span><button class="btn btn--sm" data-reply>发表回复</button></div></div></div>
+            <div class="comment-form">${SN.avatar(SN.auth.user() ? SN.auth.user().name : '访客', SN.auth.user() ? SN.auth.user().color : 'c1')}<div style="flex:1"><textarea class="textarea" id="channel-reply-input" placeholder="回复这个帖子…"></textarea><div class="cf-foot"><span class="tiny muted">请针对内容，不要针对人。发布前会做 AI 敏感词检测。</span><button class="btn btn--sm" data-reply>发表回复</button></div></div></div>
             <div id="channel-comments" style="margin-top:6px"></div>
           </section>
         </div>
@@ -62,14 +63,24 @@
 
     document.title = post.title + ' · 频道 · Super Nature';
 
-    if (SN.mountComments) SN.mountComments('channel-comments', comments, commentsChanged);
+    if (SN.mountComments) SN.mountComments('channel-comments', comments, commentsChanged, { type: 'post', id: post.id });
     else {
       const box = document.getElementById('channel-comments');
       if (box) box.innerHTML = SN.commentListHtml(comments);
     }
 
-    SN.qsa('[data-like]').forEach((b) => b.addEventListener('click', () => {
+    SN.qsa('[data-like]').forEach((b) => b.addEventListener('click', async () => {
+      if (!SN.auth.isLoggedIn()) { SN.openLogin('login'); return; }
       const n = b.querySelector('span');
+      if (SN.apiMode) {
+        try {
+          const res = await SN.api.post('/api/posts/' + encodeURIComponent(post.id) + '/like', { type: 'like' });
+          if (n) n.textContent = res.likes;
+          b.classList.toggle('is-on', !!res.liked);
+          SN.toast(res.liked ? '已点赞' : '已取消点赞');
+        } catch (error) { SN.toast(error.message || '操作失败'); }
+        return;
+      }
       const next = Number(n.textContent) + (b.classList.contains('is-on') ? -1 : 1);
       n.textContent = next;
       b.classList.toggle('is-on');
@@ -79,18 +90,30 @@
       b.classList.toggle('is-on');
       SN.toast(b.classList.contains('is-on') ? '已收藏' : '已取消收藏');
     }));
-    SN.qsa('[data-report]').forEach((b) => b.addEventListener('click', () => SN.openReportModal(post.title)));
+    SN.qsa('[data-report]').forEach((b) => b.addEventListener('click', () => SN.openReportModal({ targetType: 'post', targetId: post.id, label: post.title })));
 
     const replyBtn = SN.qs('[data-reply]');
     const replyInput = document.getElementById('channel-reply-input');
-    if (replyBtn && replyInput) replyBtn.addEventListener('click', () => {
+    if (replyBtn && replyInput) replyBtn.addEventListener('click', async () => {
       if (!SN.auth.isLoggedIn()) { SN.openLogin('login'); return; }
       const text = replyInput.value.trim();
       if (!text) { SN.toast('请先写下回复'); replyInput.focus(); return; }
-      comments.push({ name: '用户10086', color: 'c1', time: '刚刚', text, likes: 0, replies: [] });
+      if (SN.apiMode) {
+        try {
+          const res = await SN.api.post('/api/posts/' + encodeURIComponent(post.id) + '/comments', { content: text });
+          comments.splice(0, comments.length, ...(res.comments || []));
+          replyInput.value = '';
+          commentsChanged();
+          if (SN.mountComments) SN.mountComments('channel-comments', comments, commentsChanged, { type: 'post', id: post.id });
+          SN.toast('回复已发布 · AI 敏感词检测通过');
+        } catch (error) { SN.toast(error.message || '回复失败'); }
+        return;
+      }
+      const me = SN.auth.user();
+      comments.push({ name: me ? me.name : '用户', color: me ? me.color : 'c1', time: '刚刚', text, likes: 0, replies: [] });
       replyInput.value = '';
       commentsChanged();
-      if (SN.mountComments) SN.mountComments('channel-comments', comments, commentsChanged);
+      if (SN.mountComments) SN.mountComments('channel-comments', comments, commentsChanged, { type: 'post', id: post.id });
       SN.toast('回复已发布 · AI 敏感词检测通过');
     });
   };

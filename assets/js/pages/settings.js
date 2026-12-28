@@ -3,6 +3,8 @@
 
   window.SN_PAGE = function () {
     if (!SN.auth.isLoggedIn()) { document.getElementById('main').innerHTML = SN.auth.gate('登录后修改设置', '该页面包含账号相关内容，登录后即可查看和操作。'); return; }
+    const me = SN.auth.user();
+    const privacy = (me && me.privacy) || {};
     const main = document.getElementById('main');
     main.innerHTML = `
       <section class="page-head">
@@ -15,12 +17,12 @@
         <div>
           <section class="settings-section" id="account">
             <h2>账号资料</h2><p class="sub">这些信息会显示在你的个人主页与文章作者栏。</p>
-            <div class="row" style="gap:18px;margin-bottom:22px">${SN.avatar('用户10086', 'c1', 'lg')}<div><button class="btn btn--ghost btn--sm">更换头像</button><p class="tiny muted" style="margin-top:6px">支持 JPG / PNG，建议 400×400。</p></div></div>
+            <div class="row" style="gap:18px;margin-bottom:22px">${SN.avatar(me.name, me.color || 'c1', 'lg')}<div><button class="btn btn--ghost btn--sm" type="button">更换头像</button><p class="tiny muted" style="margin-top:6px">支持 JPG / PNG，建议 400×400。</p></div></div>
             <div class="form-grid">
-              <div class="field"><label>昵称</label><input class="input" value="用户10086"></div>
-              <div class="field"><label>用户名 / Handle</label><input class="input" value="user10086"><span class="hint">用于个人主页地址，修改后旧链接会失效。</span></div>
-              <div class="field full"><label>个人简介</label><textarea class="textarea">写设定，也写拆设定的文章。相信虚构世界同样需要预算表和参考文献。</textarea></div>
-              <div class="field"><label>邮箱</label><input class="input" value="user10086@example.com"><span class="hint">仅用于登录与安全通知，不公开展示。</span></div>
+              <div class="field"><label>昵称</label><input class="input" id="set-nickname" value="${SN.esc(me.name)}"></div>
+              <div class="field"><label>用户名 / Handle</label><input class="input" value="${SN.esc(me.handle || '')}" disabled><span class="hint">用于个人主页地址；当前版本暂不支持修改 Handle。</span></div>
+              <div class="field full"><label>个人简介</label><textarea class="textarea" id="set-bio">${SN.esc(me.bio || '')}</textarea></div>
+              <div class="field"><label>邮箱</label><input class="input" value="${SN.esc(me.email || '')}" disabled><span class="hint">仅用于登录与安全通知，不公开展示。</span></div>
               <div class="field"><label>常用分区</label><select class="select"><option>A 区 · 严肃文献</option><option>C 区 · 设定分享</option><option>B 区 · 指点江山</option></select></div>
             </div>
           </section>
@@ -28,8 +30,9 @@
           <section class="settings-section" id="privacy">
             <h2>隐私</h2><p class="sub">控制别人能看到什么，以及站点记录什么。</p>
             <div class="stack" style="gap:14px">
-              <label class="check"><input type="checkbox" checked>公开个人主页（所有人可见你的文章与身份）</label>
-              <label class="check"><input type="checkbox">公开收藏夹（关闭后仅自己可见）</label>
+              <label class="check"><input type="checkbox" id="set-public-profile" ${privacy.hide_profile ? '' : 'checked'}>公开个人主页（所有人可见你的文章与身份）</label>
+              <label class="check"><input type="checkbox" id="set-public-favorites" ${privacy.show_favorites === false ? '' : 'checked'}>公开收藏夹（关闭后仅自己可见）</label>
+              <label class="check"><input type="checkbox" id="set-public-following" ${privacy.show_following === false ? '' : 'checked'}>公开订阅 / 关注列表</label>
               <label class="check"><input type="checkbox" checked>记录浏览历史（保留 90 天，可随时清空）</label>
               <label class="check"><input type="checkbox" checked>允许其他用户给我发私信</label>
               <label class="check"><input type="checkbox">在作者栏显示“最近活跃”状态</label>
@@ -84,7 +87,29 @@
       SN.qsa('.settings-nav a').forEach((x) => x.classList.remove('is-active'));
       a.classList.add('is-active');
     }));
-    SN.qsa('[data-save]').forEach((b) => b.addEventListener('click', () => SN.toast('设置已保存（演示）')));
-    SN.qsa('[data-reset]').forEach((b) => b.addEventListener('click', () => SN.toast('已恢复上次保存的设置')));
+    SN.qsa('[data-save]').forEach((b) => b.addEventListener('click', async () => {
+      if (!SN.apiMode) { SN.toast('设置已保存（演示）'); return; }
+      const nickname = (document.getElementById('set-nickname')?.value || '').trim();
+      const bio = document.getElementById('set-bio')?.value || '';
+      if (nickname.length < 2) { SN.toast('昵称至少需要 2 个字符'); return; }
+      const payload = {
+        nickname, bio,
+        privacy: {
+          hide_profile: !(document.getElementById('set-public-profile')?.checked),
+          show_favorites: !!document.getElementById('set-public-favorites')?.checked,
+          show_following: !!document.getElementById('set-public-following')?.checked
+        }
+      };
+      try {
+        const res = await SN.api.patch('/api/me', payload);
+        SN.session = { loggedIn: true, user: res.user };
+        SN.toast('设置已保存');
+        setTimeout(() => location.reload(), 400);
+      } catch (error) { SN.toast(error.message || '保存失败'); }
+    }));
+    SN.qsa('[data-reset]').forEach((b) => b.addEventListener('click', () => {
+      if (SN.apiMode) { location.reload(); return; }
+      SN.toast('已恢复上次保存的设置');
+    }));
   };
 })();

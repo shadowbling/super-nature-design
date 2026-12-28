@@ -8,6 +8,7 @@
 
   // 原型层的“后台数据库”：管理员账号与登录记录的本地持久化
   function loadAdminStore() {
+    if (SN.adminServerMode) return;
     try {
       const savedAdmins = JSON.parse(localStorage.getItem('sn_admin_admins') || 'null');
       if (Array.isArray(savedAdmins) && savedAdmins.length) admin.admins = savedAdmins;
@@ -26,12 +27,15 @@
     try { localStorage.setItem('sn_admin_logins', JSON.stringify(admin.loginRecords)); } catch (e) { /* ignore */ }
   }
   function readAdminSession() {
+    if (SN.adminServerMode) return SN.adminBoot && SN.adminBoot.admin ? SN.adminBoot.admin : null;
     try { return JSON.parse(sessionStorage.getItem('sn_admin_auth') || 'null'); } catch (e) { return null; }
   }
   function writeAdminSession(adminUser) {
+    if (SN.adminServerMode) return;
     try { sessionStorage.setItem('sn_admin_auth', JSON.stringify(adminUser)); } catch (e) { /* ignore */ }
   }
   function clearAdminSession() {
+    if (SN.adminServerMode) return;
     try { sessionStorage.removeItem('sn_admin_auth'); } catch (e) { /* ignore */ }
   }
   loadAdminStore();
@@ -116,6 +120,10 @@
 
   function renderReview() {
     const q = admin.queue[selectedQueue];
+    if (!q) {
+      return `${pageHead(`<button class="btn btn--ghost btn--sm" data-refresh>${SN.icon('refresh')}刷新</button>`)}
+        <section class="a-card"><div class="a-card__body"><div class="empty"><b>当前没有待审核文章</b><span>新的投稿会出现在这里。</span></div></div></section>`;
+    }
     return `${pageHead(`<button class="btn btn--ghost btn--sm" data-refresh>${SN.icon('refresh')}刷新</button><button class="btn btn--sm" data-bulk>${SN.icon('check')}批量通过</button>`)}
       <div class="review-layout">
         <section class="a-card">
@@ -137,7 +145,7 @@
             <dl class="data-list"><div class="data-row"><dt>投稿分区</dt><dd>${q.zone} 区 · ${SN.zone(q.zone).name}</dd></div><div class="data-row"><dt>身份类别</dt><dd>${q.kind} · 符合分区要求</dd></div><div class="data-row"><dt>原创声明</dt><dd>原创 · 引用 2 篇</dd></div><div class="data-row"><dt>文件</dt><dd>原稿.pdf · 2.4 MB</dd></div></dl>
             <dl class="data-list"><div class="data-row"><dt>自动检查</dt><dd><span class="status status--ok">查重 3%</span></dd></div><div class="data-row"><dt>格式</dt><dd>标题 / 摘要 / 关键词完整</dd></div><div class="data-row"><dt>敏感内容</dt><dd><span class="status status--ok">未发现</span></dd></div></dl>
           </div>
-          <div style="padding:0 24px 14px"><textarea class="textarea" placeholder="审核意见（可选，会通过站内信发送给作者）" style="min-height:64px;font-size:11px"></textarea></div>
+          <div style="padding:0 24px 14px"><textarea class="textarea" id="review-note" placeholder="审核意见（会通过站内信发送给作者；打回时必填）" style="min-height:64px;font-size:11px"></textarea></div>
           <div class="review-doc__foot"><button class="btn btn--ghost btn--sm" data-review-action="reject">拒绝</button><button class="btn btn--ghost btn--sm" data-review-action="return">退回修改</button>${q.zone === 'A' ? '<button class="btn btn--ghost btn--sm" data-review-action="down">降区至 B</button>' : ''}<span class="grow"></span><button class="btn btn--sm" data-review-action="pass">通过并发布</button></div>
         </section>
       </div>`;
@@ -318,9 +326,24 @@
       document.getElementById('admin-content').innerHTML = renderReview();
       bindPage();
     }));
-    SN.qsa('[data-review-action]').forEach((b) => b.addEventListener('click', () => {
+    SN.qsa('[data-review-action]').forEach((b) => b.addEventListener('click', async () => {
+      const actionKey = b.dataset.reviewAction;
       const map = { pass: '已通过并发布', reject: '已拒绝并通知作者', return: '已退回修改', down: '已降区至 B 区' };
-      SN.toast(map[b.dataset.reviewAction] || '操作完成');
+      if (!SN.adminServerMode) { SN.toast(map[actionKey] || '操作完成'); return; }
+      const q = admin.queue[selectedQueue];
+      if (!q) { SN.toast('当前没有待审核稿件'); return; }
+      const note = (document.getElementById('review-note') && document.getElementById('review-note').value || '').trim();
+      const action = actionKey === 'pass' ? 'approve' : actionKey === 'down' ? 'downgrade' : 'reject';
+      if (action === 'reject' && !note) { SN.toast('打回 / 退回修改需要填写审核意见'); return; }
+      b.disabled = true;
+      try {
+        await SN.adminApi.post('/api/admin/articles/' + encodeURIComponent(q.id) + '/review', { action, note });
+        SN.toast(map[actionKey] || '操作完成');
+        setTimeout(() => location.reload(), 400);
+      } catch (error) {
+        b.disabled = false;
+        SN.toast(error.message || '审核操作失败');
+      }
     }));
     SN.qsa('[data-view-article]').forEach((b) => b.addEventListener('click', () => {
       const a = SN.article(b.dataset.viewArticle);
@@ -636,19 +659,28 @@
           <p class="eyebrow">SIGN IN</p>
           <h2>管理员登录</h2>
           <div class="field"><label>用户 ID / 管理员账号</label><input class="input" id="admin-login-id" autocomplete="username" placeholder="例如：u10086" required></div>
-          <div class="field"><label>密码</label><input class="input" id="admin-login-password" type="password" autocomplete="current-password" placeholder="初始密码 123456" required></div>
+          <div class="field"><label>密码</label><input class="input" id="admin-login-password" type="password" autocomplete="current-password" placeholder="管理员密码" required></div>
           <div class="admin-login__error" id="admin-login-error">${message || ''}</div>
           <button class="btn btn--block" type="submit">登录后台</button>
-          <p class="admin-login__hint">演示账号：u10086 / 123456（超级管理员）<br>其余管理员账号密码同为 123456；新调整的管理员初始密码也是 123456。</p>
+          <p class="admin-login__hint">${SN.adminServerMode ? '管理员账号与密码由部署初始化时配置；请使用初始化时设置的后台密码，并尽快修改。' : '演示账号：u10086 / 123456（超级管理员）<br>其余管理员账号密码同为 123456；新调整的管理员初始密码也是 123456。'}</p>
         </form>
       </div>
     </div>`;
 
     const form = document.getElementById('admin-login-form');
-    form.addEventListener('submit', (e) => {
+    form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const id = (document.getElementById('admin-login-id').value || '').trim();
       const pwd = document.getElementById('admin-login-password').value || '';
+      if (SN.adminServerMode) {
+        try {
+          await SN.adminApi.post('/api/admin/auth/login', { username: id, password: pwd });
+          location.reload();
+        } catch (error) {
+          document.getElementById('admin-login-error').textContent = error.message || '账号或密码错误';
+        }
+        return;
+      }
       const acct = admin.admins.find((a) => a.id === id && !a.special);
       if (!acct || acct.password !== pwd) {
         document.getElementById('admin-login-error').textContent = '账号或密码错误。只有后台数据库中登记的管理员账号可以登录。';
@@ -681,8 +713,12 @@
     document.addEventListener('click', (e) => {
       if (e.target.closest('[data-close]')) SN.closeModal();
       if (e.target.closest('[data-admin-logout]')) {
-        clearAdminSession();
-        location.reload();
+        if (SN.adminServerMode) {
+          SN.adminApi.post('/api/admin/auth/logout', {}).finally(() => location.reload());
+        } else {
+          clearAdminSession();
+          location.reload();
+        }
       }
     });
   }

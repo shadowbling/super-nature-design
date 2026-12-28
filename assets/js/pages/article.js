@@ -5,7 +5,7 @@
   const id = params.get('id') || 'a1';
   const article = SN.article(id) || d.articles[0];
   let guest = params.get('guest') === '1' || !SN.auth.isLoggedIn();
-  const owner = params.get('owner') === '1' && SN.auth.isLoggedIn();
+  const owner = SN.auth.isLoggedIn() && (params.get('owner') === '1' || article.isOwner);
   const fallbackComments = [
     { name: '帕拉拉', color: 'c2', time: '2 小时前', text: '“可引用性不是学术化的装饰，而是让后来者能够安全误读的基础设施”——这句我想抄进下一期编辑手记。', likes: 12, replies: [
       { name: '用户10086', color: 'c1', time: '1 小时前', text: '抄，记得标注来源。', likes: 2 }
@@ -16,6 +16,7 @@
     ] },
     { name: '某位炼金学者', color: 'c4', time: '昨天 22:14', text: '从实验记录的角度看，“代价”最好能被计量，否则读者无法判断一次选择到底有多重。', likes: 3, replies: [] }
   ];
+  if (SN.apiMode) fallbackComments.length = 0;
   const commentScope = 'article:' + article.id;
   let comments = SN.store ? SN.store.getComments(commentScope, fallbackComments) : fallbackComments;
   const initialStats = SN.store ? SN.store.stats(article) : { me: null, up: article.up, down: article.down };
@@ -23,7 +24,7 @@
   let disliked = initialStats.me === 'down';
   let saved = SN.store ? SN.store.isFavorite(article.id) : false;
   const followTarget = SN.store ? SN.store.followTargetOfAuthor(article.author) : null;
-  const canSubscribe = !!followTarget && followTarget !== 'u10086';
+  const canSubscribe = !!followTarget && followTarget !== SN.auth.currentUserId();
   let subscribed = canSubscribe && SN.store ? SN.store.isFollowing(followTarget) : false;
 
   function saveComments() {
@@ -120,7 +121,7 @@
 
           <section class="comment-section">
             <div class="section-head"><div><p class="eyebrow">DISCUSSION</p><h2>评论 <span class="small muted" style="font-family:var(--sans);font-weight:400"><span id="comment-count">${commentCount()}</span> 条</span></h2></div><span class="small muted">按热度排序</span></div>
-            <div class="comment-form">${SN.avatar('用户10086', 'c1')}<div style="flex:1"><textarea class="textarea" id="comment-input" placeholder="写下你的看法。引用他人观点时，请标注文章编号。"></textarea><div class="cf-foot"><span class="tiny muted">支持 Markdown · 请友善讨论 · 发布前自动做 AI 敏感词检测</span><button class="btn btn--sm" data-comment>发表评论</button></div></div></div>
+            <div class="comment-form">${SN.avatar(SN.auth.user() ? SN.auth.user().name : '访客', SN.auth.user() ? SN.auth.user().color : 'c1')}<div style="flex:1"><textarea class="textarea" id="comment-input" placeholder="写下你的看法。引用他人观点时，请标注文章编号。"></textarea><div class="cf-foot"><span class="tiny muted">支持 Markdown · 请友善讨论 · 发布前自动做 AI 敏感词检测</span><button class="btn btn--sm" data-comment>发表评论</button></div></div></div>
             <div id="comment-list" style="margin-top:6px"></div>
           </section>
         </div>
@@ -183,7 +184,7 @@
       SN.toast(next ? '已订阅作者，已加入关注列表' : '已取消订阅');
     });
     const report = SN.qs('[data-report]');
-    if (report) report.addEventListener('click', reportModal);
+    if (report) report.addEventListener('click', () => SN.openReportModal({ targetType: 'article', targetId: article.id, label: article.title }));
     SN.qsa('[data-open-likers]').forEach((b) => b.addEventListener('click', () => {
       SN.openPeopleModal('赞过这篇文章的人', '共 ' + stats.up + ' 人赞过。这里展示最近 6 位（示例数据）。', SN.allPeople().slice(0, 6).map((p) => p.id));
     }));
@@ -194,7 +195,18 @@
     if (withdraw) withdraw.addEventListener('click', () => {
       SN.openModal(`<h2>撤回这篇文章？</h2><p class="m-sub">撤回后文章将被删除，阅读页与引用关系会显示“目标已消失”。此操作不可撤销。</p><div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" data-close>取消</button><button class="btn btn--accent" data-confirm-withdraw>确认撤回</button></div>`);
       const confirm = SN.qs('[data-confirm-withdraw]');
-      if (confirm) confirm.addEventListener('click', () => { SN.closeModal(); SN.toast('文章已撤回（演示）'); });
+      if (confirm) confirm.addEventListener('click', async () => {
+        if (SN.apiMode) {
+          try {
+            await SN.api.del('/api/articles/' + encodeURIComponent(article.id));
+            SN.closeModal();
+            SN.toast('文章已撤回');
+            setTimeout(() => { location.href = 'profile.html'; }, 600);
+          } catch (error) { SN.toast(error.message || '撤回失败'); }
+          return;
+        }
+        SN.closeModal(); SN.toast('文章已撤回（演示）');
+      });
     });
     const copyCite = SN.qs('[data-copy-cite]');
     if (copyCite) copyCite.addEventListener('click', () => {
@@ -202,17 +214,29 @@
       try { navigator.clipboard.writeText(cite); } catch (e) { /* ignore */ }
       SN.toast('引用格式已复制');
     });
-    if (SN.mountComments) SN.mountComments('comment-list', comments, commentsChanged);
+    if (SN.mountComments) SN.mountComments('comment-list', comments, commentsChanged, { type: 'article', id: article.id });
     const commentBtn = SN.qs('[data-comment]');
     const commentInput = document.getElementById('comment-input');
-    if (commentBtn && commentInput) commentBtn.addEventListener('click', () => {
+    if (commentBtn && commentInput) commentBtn.addEventListener('click', async () => {
       if (!SN.auth.isLoggedIn()) { SN.openLogin('login'); return; }
       const text = commentInput.value.trim();
       if (!text) { SN.toast('请先写下评论'); commentInput.focus(); return; }
-      comments.push({ name: '用户10086', color: 'c1', time: '刚刚', text, likes: 0, replies: [] });
+      if (SN.apiMode) {
+        try {
+          const res = await SN.api.post('/api/articles/' + encodeURIComponent(article.id) + '/comments', { content: text });
+          comments.splice(0, comments.length, ...(res.comments || []));
+          commentInput.value = '';
+          commentsChanged();
+          if (SN.mountComments) SN.mountComments('comment-list', comments, commentsChanged, { type: 'article', id: article.id });
+          SN.toast('评论已发布 · AI 敏感词检测通过');
+        } catch (error) { SN.toast(error.message || '评论失败'); }
+        return;
+      }
+      const me = SN.auth.user();
+      comments.push({ name: me ? me.name : '用户', color: me ? me.color : 'c1', time: '刚刚', text, likes: 0, replies: [] });
       commentInput.value = '';
       commentsChanged();
-      if (SN.mountComments) SN.mountComments('comment-list', comments, commentsChanged);
+      if (SN.mountComments) SN.mountComments('comment-list', comments, commentsChanged, { type: 'article', id: article.id });
       SN.toast('评论已发布 · AI 敏感词检测通过');
     });
 

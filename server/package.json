@@ -1,0 +1,13 @@
+{
+  "name": "supernature-api",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Super Nature backend API — users, identities, articles, moderation, journals, messages and admin roles",
+  "engines": {
+    "node": ">=22.5"
+  },
+  "scripts": {
+    "start": "node index.js",
+    "seed": "node seed.js"
+  }
+}

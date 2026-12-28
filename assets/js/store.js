@@ -1,18 +1,9 @@
 /* ============================================================
-   Super Nature — local data layer (prototype persistence)
+   Super Nature — data layer
    ------------------------------------------------------------
-   IMPORTANT FOR FUTURE AI / DATABASE WORK
-   1. This is a versioned envelope, not a bunch of ad-hoc keys.
-      Keep `schemaVersion`; never silently rename or delete fields.
-   2. Collections are normalized by id/scope (favorites, follows,
-      reactions, comments, callSubmissions, identities).
-   3. `reactions[*].up/down` are cached counters. In a real backend
-      they must be derived from a reaction ledger with one row per
-      user + article, not trusted as the source of truth.
-   4. IDs and owner references (`identities.owner`, `author.id`) must
-      stay stable when moving to SQL/NoSQL. Add a migration function
-      for every schema change and test against exported state.
-   5. UI-only state must not be persisted here.
+   Server mode (window.SN.apiMode): bootstrap state comes from
+   /api/bootstrap; mutations are persisted through the REST API.
+   Local mode (GitHub Pages design mirror): versioned localStorage.
    ============================================================ */
 (function () {
   const SN = window.SN = window.SN || {};
@@ -20,6 +11,7 @@
   const KEY = 'sn_super_nature_state_v1';
   const SCHEMA_VERSION = 1;
   const clone = (value) => JSON.parse(JSON.stringify(value));
+  const apiMode = !!SN.apiMode;
 
   const defaultFavorites = ['a1', 'a4', 'a7', 'a9', 'a14'];
   const defaultFollows = ['palala', 'heimao', 'jingling'];
@@ -40,17 +32,8 @@
 
   function normalize(raw) {
     if (!raw || typeof raw !== 'object') return seed();
-    let state = raw;
-    if ((state.schemaVersion || 0) < 1) {
-      // v0 → v1: keep any legacy keys that already match, fill missing collections.
-      state = Object.assign(seed(), state, { schemaVersion: SCHEMA_VERSION });
-    }
-    if ((state.schemaVersion || 0) > SCHEMA_VERSION) {
-      // A newer writer exists. Do not destroy it; this prototype only reads known fields.
-      return Object.assign(seed(), state);
-    }
     const base = seed();
-    state = Object.assign(base, state);
+    let state = Object.assign(base, raw);
     if (!Array.isArray(state.favorites)) state.favorites = defaultFavorites.slice();
     if (!Array.isArray(state.follows)) state.follows = defaultFollows.slice();
     if (!state.reactions || typeof state.reactions !== 'object') state.reactions = {};
@@ -67,16 +50,16 @@
     try { return normalize(JSON.parse(localStorage.getItem(KEY) || 'null')); }
     catch (e) { return seed(); }
   }
-  let state = load();
+  let state = apiMode && SN.initialState ? normalize(SN.initialState) : load();
+
   function save() {
+    if (apiMode) return;
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* ignore quota/privacy errors */ }
   }
 
-  // Apply identity/author persistence before page modules render.
   function applyToData() {
-    if (state.identities && Array.isArray(state.identities)) {
-      data.identities = clone(state.identities);
-    }
+    if (apiMode) return;
+    if (state.identities && Array.isArray(state.identities)) data.identities = clone(state.identities);
     if (state.articleAuthors) {
       Object.keys(state.articleAuthors).forEach((id) => {
         const a = data.articles.find((x) => x.id === id);
@@ -86,23 +69,52 @@
   }
   applyToData();
 
-  SN.store = {
+  function rollbackRestore(old) {
+    state = old;
+    save();
+  }
+  function failToast(error, fallback) {
+    const msg = (error && error.message) || fallback || '保存失败，请稍后重试';
+    if (SN.toast) SN.toast(msg);
+  }
+  function articleById(id) {
+    return (data.articles || []).find((a) => a.id === id || a.no === id) || null;
+  }
+
+  const store = {
     schemaVersion: SCHEMA_VERSION,
     key: KEY,
+    apiMode,
     exportState: () => clone(state),
 
     /* ---------- favorites ---------- */
     getFavorites: () => state.favorites.slice(),
     isFavorite: (id) => state.favorites.includes(id),
     toggleFavorite(id) {
+      const before = clone(state);
       const i = state.favorites.indexOf(id);
-      if (i >= 0) state.favorites.splice(i, 1); else state.favorites.push(id);
+      const next = i < 0;
+      if (next) state.favorites.push(id); else state.favorites.splice(i, 1);
       save();
-      return i < 0;
+      if (apiMode) {
+        SN.api.post('/api/articles/' + encodeURIComponent(id) + '/favorite', {}).then((res) => {
+          const should = !!res.saved;
+          const idx = state.favorites.indexOf(id);
+          if (should && idx < 0) state.favorites.push(id);
+          if (!should && idx >= 0) state.favorites.splice(idx, 1);
+          save();
+        }).catch((error) => { rollbackRestore(before); failToast(error); });
+      }
+      return next;
     },
     removeFavorite(id) {
+      const before = clone(state);
       state.favorites = state.favorites.filter((x) => x !== id);
       save();
+      if (apiMode && before.favorites.includes(id)) {
+        SN.api.post('/api/articles/' + encodeURIComponent(id) + '/favorite', {})
+          .catch((error) => { rollbackRestore(before); failToast(error); });
+      }
     },
 
     /* ---------- follows / subscriptions ---------- */
@@ -110,17 +122,21 @@
     isFollowing: (id) => state.follows.includes(id),
     setFollow(id, on) {
       if (!id) return false;
+      const before = clone(state);
       const has = state.follows.includes(id);
       if (on && !has) state.follows.push(id);
       if (!on && has) state.follows = state.follows.filter((x) => x !== id);
       save();
+      if (apiMode && has !== !!on) {
+        const req = on ? SN.api.post('/api/users/' + encodeURIComponent(id) + '/follow', {})
+          : SN.api.del('/api/users/' + encodeURIComponent(id) + '/follow');
+        req.catch((error) => { rollbackRestore(before); failToast(error); });
+      }
       return !!on;
     },
     toggleFollow(id) {
       const next = !state.follows.includes(id);
-      if (next) state.follows.push(id); else state.follows = state.follows.filter((x) => x !== id);
-      save();
-      return next;
+      return this.setFollow(id, next);
     },
     followTargetOfAuthor(author) {
       if (!author) return null;
@@ -129,17 +145,23 @@
         const u = Object.values(data.users || {}).find((x) => x.name === author.name);
         return u ? u.id : null;
       }
-      const identity = (data.identities || []).find((i) => i.id === author.id);
-      return identity ? identity.owner : null;
+      const identity = (data.identities || []).find((i) => i.id === author.id || i.id === author.identityId);
+      return identity ? identity.owner : (author.owner || null);
     },
 
     /* ---------- blocks ---------- */
     getBlocks: () => state.blocks.slice(),
     isBlocked: (id) => state.blocks.includes(id),
     toggleBlock(id) {
+      const before = clone(state);
       const next = !state.blocks.includes(id);
       if (next) state.blocks.push(id); else state.blocks = state.blocks.filter((x) => x !== id);
       save();
+      if (apiMode) {
+        const req = next ? SN.api.post('/api/users/' + encodeURIComponent(id) + '/block', {})
+          : SN.api.del('/api/users/' + encodeURIComponent(id) + '/block');
+        req.catch((error) => { rollbackRestore(before); failToast(error); });
+      }
       return next;
     },
 
@@ -147,17 +169,16 @@
     stats(article) {
       if (!article) return { me: null, up: 0, down: 0 };
       const r = state.reactions[article.id];
-      if (r && Number.isFinite(r.up) && Number.isFinite(r.down)) {
-        return { me: r.me || null, up: r.up, down: r.down };
-      }
+      if (r && Number.isFinite(r.up) && Number.isFinite(r.down)) return { me: r.me || null, up: r.up, down: r.down };
       return { me: null, up: article.up || 0, down: article.down || 0 };
     },
     toggleReaction(articleId, type, baseUp, baseDown) {
+      const before = clone(state);
       let r = state.reactions[articleId];
       if (!r) r = { me: null, up: Number(baseUp) || 0, down: Number(baseDown) || 0 };
+      const old = clone(r);
       if (r.me === type) {
-        if (type === 'up') r.up = Math.max(0, r.up - 1);
-        else r.down = Math.max(0, r.down - 1);
+        if (type === 'up') r.up = Math.max(0, r.up - 1); else r.down = Math.max(0, r.down - 1);
         r.me = null;
       } else {
         if (r.me === 'up') r.up = Math.max(0, r.up - 1);
@@ -166,7 +187,26 @@
         r.me = type;
       }
       state.reactions[articleId] = r;
+      const article = articleById(articleId);
+      if (article) { article.up = r.up; article.down = r.down; }
       save();
+      if (apiMode) {
+        SN.api.post('/api/articles/' + encodeURIComponent(articleId) + '/react', { type }).then((res) => {
+          const current = state.reactions[articleId] || r;
+          current.me = res.me || null;
+          current.up = Number(res.up) || 0;
+          current.down = Number(res.down) || 0;
+          state.reactions[articleId] = current;
+          const a = articleById(articleId);
+          if (a) { a.up = current.up; a.down = current.down; a.score = res.score; if (res.quality) a.qualityState = res.quality; }
+          save();
+        }).catch((error) => {
+          state.reactions[articleId] = old;
+          if (article) { article.up = old.up; article.down = old.down; }
+          rollbackRestore(before);
+          failToast(error);
+        });
+      }
       return { me: r.me, up: r.up, down: r.down };
     },
 
@@ -176,6 +216,16 @@
     submitCall(id) {
       if (!state.callSubmissions.includes(id)) state.callSubmissions.push(id);
       save();
+      if (apiMode) {
+        const call = data.currentCall;
+        if (!call || !call.id) { failToast(null, '当前没有可应征的季刊'); return false; }
+        SN.api.post('/api/journals/' + encodeURIComponent(call.id) + '/submissions', { articleId: id })
+          .catch((error) => {
+            state.callSubmissions = state.callSubmissions.filter((x) => x !== id);
+            save();
+            failToast(error);
+          });
+      }
       return true;
     },
 
@@ -187,24 +237,30 @@
     setComments(scope, comments) {
       state.comments[scope] = clone(comments);
       save();
+      // In server mode the interactive comment UI writes through the dedicated
+      // /api/.../comments endpoints. This method remains as a local cache fallback
+      // for the static design mirror.
     },
 
-    /* ---------- identities / author names ---------- */
+    /* ---------- identities / author names (legacy local mode) ---------- */
     saveIdentities(identities) {
-      state.identities = clone(identities);
-      data.identities = clone(identities);
-      save();
+      if (!apiMode) {
+        state.identities = clone(identities);
+        data.identities = clone(identities);
+        save();
+      }
     },
     saveArticleAuthors(articles) {
-      (articles || []).forEach((a) => { state.articleAuthors[a.id] = a.author.name; });
-      save();
+      if (!apiMode) {
+        (articles || []).forEach((a) => { state.articleAuthors[a.id] = a.author.name; });
+        save();
+      }
     }
   };
 
-  /* Expose a migration hook for future schema versions. */
-  SN.store.migrate = function (raw, targetVersion) {
+  SN.store = store;
+  SN.store.migrate = function (raw) {
     if (!raw || typeof raw !== 'object') return seed();
-    if ((targetVersion || SCHEMA_VERSION) > SCHEMA_VERSION) return normalize(raw);
     return normalize(raw);
   };
 })();

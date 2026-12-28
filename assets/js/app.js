@@ -51,11 +51,12 @@
     document.addEventListener('click', (e) => {
       const logout = e.target.closest('[data-action="logout"]');
       if (logout) {
-        SN.auth.logout();
-        const u = new URL(location.href);
-        u.searchParams.delete('guest');
-        u.searchParams.delete('owner');
-        location.href = u.toString();
+        Promise.resolve(SN.auth.logout()).finally(() => {
+          const u = new URL(location.href);
+          u.searchParams.delete('guest');
+          u.searchParams.delete('owner');
+          location.href = u.toString();
+        });
       }
       const login = e.target.closest('[data-open-login]');
       if (login) SN.openLogin('login');

@@ -9,7 +9,8 @@
 
   window.SN_PAGE = function () {
     if (!SN.auth.isLoggedIn()) { document.getElementById('main').innerHTML = SN.auth.gate('登录后投稿', '该页面包含账号相关内容，登录后即可查看和操作。'); return; }
-    const identities = d.identities.filter((i) => i.owner === 'u10086');
+    const me = SN.auth.user();
+    const identities = d.identities.filter((i) => i.owner === (me ? me.id : ''));
     const main = document.getElementById('main');
     main.innerHTML = `
       <section class="page-head" style="padding-bottom:24px">
@@ -39,7 +40,7 @@
 
           <div class="form-section">
             <div class="form-section__head"><span class="form-section__no">03</span><div><h2>原创与引用</h2><p>转载必须填写原文链接；引用站内文章必须填写准确编号。</p></div></div>
-            <div class="field" style="margin-bottom:18px"><label>原创声明 <span class="req">*</span></label><div class="radio-row"><label class="radio-pill"><input type="radio" name="original" value="1" checked>原创</label><label class="radio-pill"><input type="radio" name="original" value="0">转载 / 翻译</label></div><div class="field" id="source-field" hidden style="margin-top:12px"><label>原文链接 <span class="req">*</span></label><input class="input" placeholder="https://…"></div></div>
+            <div class="field" style="margin-bottom:18px"><label>原创声明 <span class="req">*</span></label><div class="radio-row"><label class="radio-pill"><input type="radio" name="original" value="1" checked>原创</label><label class="radio-pill"><input type="radio" name="original" value="0">转载 / 翻译</label></div><div class="field" id="source-field" hidden style="margin-top:12px"><label>原文链接 <span class="req">*</span></label><input class="input" id="source-url" placeholder="https://…"></div></div>
             <div class="field"><label class="check"><input type="checkbox" id="cite-check">本文引用了站内文章</label><div id="cite-fields" hidden style="margin-top:10px"><div class="row" style="gap:8px"><input class="input" style="max-width:280px" placeholder="输入文章编号，如 SN-A-20261212-8F3K"><button class="btn btn--ghost btn--sm" type="button" data-add-cite>添加引用</button></div><div class="row" id="cite-list" style="margin-top:8px"></div><span class="hint">可添加多篇；编号必须完整，否则阅读页的 @ 关系会断开。</span></div></div>
           </div>
 
@@ -144,7 +145,7 @@
       const v = input.value.trim().toUpperCase();
       if (!/^SN-[A-E]-\d{8}-[A-Z0-9]{4}$/.test(v)) { SN.toast('编号格式不正确'); return; }
       if (!SN.article(v)) { SN.toast('没有找到这篇文章'); return; }
-      citeList.insertAdjacentHTML('beforeend', `<span class="chip is-active">${v} <button type="button" style="border:0;background:none;color:inherit;padding:0">×</button></span>`);
+      citeList.insertAdjacentHTML('beforeend', `<span class="chip is-active" data-cite>${v} <button type="button" style="border:0;background:none;color:inherit;padding:0">×</button></span>`);
       input.value = '';
     }));
 
@@ -182,6 +183,20 @@
     });
 
     const form = document.getElementById('publish-form');
+    function readFileBase64(fileObj) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || '').split(',').pop());
+        reader.onerror = () => reject(new Error('读取文件失败'));
+        reader.readAsDataURL(fileObj);
+      });
+    }
+    function collectTags() {
+      return Array.from(document.querySelectorAll('#tag-row [data-tag]')).map((el) => el.textContent.replace(/×\s*$/, '').trim()).filter(Boolean);
+    }
+    function collectCitations() {
+      return Array.from(document.querySelectorAll('#cite-list [data-cite]')).map((el) => el.textContent.replace(/×\s*$/, '').trim()).filter(Boolean);
+    }
     if (form) form.addEventListener('submit', (e) => {
       e.preventDefault();
       const title = form.querySelector('[name="title"]').value.trim();
@@ -191,14 +206,67 @@
       const zone = document.querySelector('[name="zone"]:checked').value;
       const identityName = identity.options[identity.selectedIndex].text;
       const isDebateNow = document.getElementById('debate-check').checked;
+      if (isDebateNow && zone !== 'D') { SN.toast('论战文章请选择 D 区'); return; }
+      if (zone === 'D' && !isDebateNow) { SN.toast('D 区需要勾选“本文是论战文章”并填写目标文章编号'); return; }
+      if (!collectTags().length) { SN.toast('请至少添加一个关键词'); return; }
+      const original = (document.querySelector('[name="original"]:checked') || {}).value !== '0';
+      const sourceUrl = (document.getElementById('source-url')?.value || '').trim();
+      if (!original && !sourceUrl) { SN.toast('转载 / 翻译文章必须填写原文链接'); return; }
+      const fileInput = document.getElementById('file-input');
+      const selectedFile = fileInput && fileInput.files[0];
+      if (!editing && !selectedFile) { SN.toast('请先上传正文文件（PDF / DOCX / JPG）'); return; }
+      if (selectedFile && selectedFile.size > 25 * 1024 * 1024) { SN.toast('正文文件不能超过 25MB'); return; }
       SN.openModal(`<h2>确认发布？</h2><p class="m-sub">发布后文章会进入 ${zone} 区审核队列。${editing ? '修改后的文章会先隐藏，审核通过后重新显示。' : ''}</p>
         <dl class="data-list"><div class="data-row"><dt>标题</dt><dd>${SN.esc(title)}</dd></div><div class="data-row"><dt>分区</dt><dd>${SN.zone(zone).key} · ${SN.zone(zone).name}</dd></div><div class="data-row"><dt>身份</dt><dd>${SN.esc(identityName)}</dd></div><div class="data-row"><dt>类型</dt><dd>${isDebateNow ? '论战文章' : '普通文章'}</dd></div><div class="data-row"><dt>季刊</dt><dd>${document.getElementById('journal-check').checked ? '应征 2027 春季刊' : '不应征'}</dd></div></dl>
         <div class="row" style="justify-content:flex-end;margin-top:20px"><button class="btn btn--ghost" data-close>再检查一下</button><button class="btn btn--accent" data-confirm-publish>确认发布</button></div>`);
+      const confirm = SN.qs('[data-confirm-publish]');
+      if (confirm) confirm.addEventListener('click', async () => {
+        if (!SN.apiMode) {
+          SN.closeModal();
+          SN.toast(editing ? '修改已提交审核，预计 1–3 个工作日' : '已提交审核，预计 1–3 个工作日');
+          return;
+        }
+        confirm.disabled = true;
+        confirm.textContent = '正在提交…';
+        try {
+          const payload = {
+            title,
+            subtitle: form.querySelector('[name="subtitle"]')?.value.trim() || '',
+            abstract,
+            tags: collectTags(),
+            identityId: identity.value,
+            zone,
+            original,
+            sourceUrl: original ? null : sourceUrl,
+            citations: collectCitations(),
+            debateTarget: isDebateNow ? (document.getElementById('debate-target')?.value.trim() || '') : '',
+            submitJournal: document.getElementById('journal-check')?.checked || false,
+            downloadAllowed: document.getElementById('download-check')?.checked || false
+          };
+          if (selectedFile) {
+            const dataBase64 = await readFileBase64(selectedFile);
+            const uploaded = await SN.api.post('/api/files', { name: selectedFile.name, mime: selectedFile.type || 'application/octet-stream', dataBase64 });
+            payload.fileId = uploaded.file.id;
+          }
+          const res = editing
+            ? await SN.api.patch('/api/articles/' + encodeURIComponent(editing), payload)
+            : await SN.api.post('/api/articles', payload);
+          SN.closeModal();
+          SN.toast(editing ? '修改稿已重新提交审核' : '已提交审核，预计 1–3 个工作日');
+          const targetId = (res.article && res.article.id) || editing;
+          setTimeout(() => { location.href = 'article.html?id=' + encodeURIComponent(targetId); }, 500);
+        } catch (error) {
+          confirm.disabled = false;
+          confirm.textContent = '确认发布';
+          SN.toast(error.message || '发布失败，请稍后重试');
+        }
+      });
     });
     document.addEventListener('click', (e) => {
-      if (e.target.closest('[data-confirm-publish]')) { SN.closeModal(); SN.toast('已提交审核，预计 1–3 个工作日'); }
-      if (e.target.closest('[data-draft]')) SN.toast('草稿已保存（演示）');
-      if (e.target.closest('[data-joint]')) SN.toast('联合投稿邀请已生成（演示）');
+      if (e.target.closest('[data-draft]')) SN.toast('草稿功能尚未接入；当前提交会进入审核。');
+      if (e.target.closest('[data-joint]')) SN.toast('联合投稿邀请接口已预留，当前版本先支持主投稿身份。');
+      const citeBtn = e.target.closest('[data-cite] button');
+      if (citeBtn) citeBtn.closest('[data-cite]').remove();
     });
   }
 })();

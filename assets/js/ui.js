@@ -14,12 +14,27 @@
   SN.auth = {
     key: 'sn_auth',
     isLoggedIn() {
+      if (SN.apiMode) return !!(SN.session && SN.session.user);
       try { return localStorage.getItem(this.key) === '1'; } catch (e) { return false; }
     },
+    user() {
+      if (SN.apiMode) return (SN.session && SN.session.user) || null;
+      return data.users.u10086 || Object.values(data.users || {})[0] || null;
+    },
+    currentUserId() {
+      const u = this.user();
+      return u ? u.id : '';
+    },
     login() {
+      if (SN.apiMode) return;
       try { localStorage.setItem(this.key, '1'); } catch (e) { /* ignore */ }
     },
-    logout() {
+    async logout() {
+      if (SN.apiMode) {
+        try { await SN.api.post('/api/auth/logout', {}); } catch (e) { /* clear local state anyway */ }
+        SN.session = { loggedIn: false, user: null };
+        return;
+      }
       try { localStorage.setItem(this.key, '0'); } catch (e) { /* ignore */ }
     },
     gate(title, desc) {
@@ -168,6 +183,11 @@
   ];
 
   SN.renderHeader = function (active) {
+    const me = SN.auth.user();
+    const meName = me ? me.name : '访问者';
+    const meAvatar = me ? me.avatar : '访';
+    const meColor = me ? me.color : 'c1';
+    const meRole = me ? (me.role || '读者') : '访客';
     const top = '<div class="topline"><div class="container topline-inner"><div class="ticker"><span class="dot"></span><span class="label">征稿</span><p>2027 春季刊「传承与误读」正在征稿，2027.01.20 截止 · <a href="journals.html">查看要求</a></p></div><div class="topline-links"><span class="prototype-tag">DESIGN PROTOTYPE</span><a class="hide-sm" href="review.html">评审索引</a><span class="sep hide-sm"></span><a class="hide-sm" href="about.html#scoring">评分规则</a></div></div></div>';
     const links = nav.map(([href, label, key]) =>
       '<a href="' + href + '"' + (active === key ? ' aria-current="page"' : '') + '>' + label + '</a>'
@@ -179,8 +199,8 @@
       '<div class="head-actions">' +
         '<a class="btn btn--accent hide-sm" href="publish.html">' + SN.icon('upload') + '投稿</a>' +
         '<a class="icon-btn" href="mailbox.html" aria-label="消息通知">' + SN.icon('bell') + '<span class="badge-dot"></span></a>' +
-        '<div class="usermenu"><button class="user-chip" type="button" aria-haspopup="true">' + SN.avatar('用户10086', 'c1', 'sm') + '<span>用户10086</span>' + SN.icon('chevron') + '</button>' +
-          '<div class="menu-pop"><div class="menu-head"><strong>用户10086</strong><span>本尊身份 · 管理员</span></div>' +
+        '<div class="usermenu"><button class="user-chip" type="button" aria-haspopup="true">' + SN.avatar(meName, meColor, 'sm') + '<span>' + SN.esc(meName) + '</span>' + SN.icon('chevron') + '</button>' +
+          '<div class="menu-pop"><div class="menu-head"><strong>' + SN.esc(meName) + '</strong><span>本尊身份 · ' + SN.esc(meRole) + '</span></div>' +
           '<a class="menu-link" href="profile.html">' + SN.icon('user') + '个人主页</a>' +
           '<a class="menu-link" href="identities.html">' + SN.icon('layers') + '身份管理</a>' +
           '<a class="menu-link" href="favorites.html">' + SN.icon('bookmark') + '收藏夹</a>' +
@@ -299,16 +319,22 @@
   };
 
   SN.loginHTML = function (mode) {
-    return '<h2>' + (mode === 'register' ? '创建账号' : '登录 Super Nature') + '</h2>' +
-      '<p class="m-sub">演示原型：任意账号密码均可登录，数据不会上传。</p>' +
-      '<div class="auth-tabs"><button class="' + (mode !== 'register' ? 'is-active' : '') + '" data-auth-tab="login">登录</button><button class="' + (mode === 'register' ? 'is-active' : '') + '" data-auth-tab="register">注册</button></div>' +
-      '<form class="auth-form" data-auth-form>' +
-      '<div class="field"><label>账号 / 邮箱</label><input class="input" type="text" placeholder="user10086 或 name@example.com" value="user10086"></div>' +
-      '<div class="field"><label>密码</label><input class="input" type="password" placeholder="输入密码" value="123456"></div>' +
-      (mode === 'register' ? '<div class="field"><label>昵称</label><input class="input" type="text" placeholder="你希望被怎样称呼"></div>' : '') +
-      '<div class="row-between"><label class="check"><input type="checkbox" checked> 记住我</label><a class="small" href="about.html#faq" style="color:var(--accent)">忘记密码？</a></div>' +
-      '<button class="btn btn--block" type="submit">' + (mode === 'register' ? '创建账号' : '登录') + '</button>' +
-      '<p class="tiny muted center">登录即表示同意《使用条款》与《隐私说明》</p></form>';
+    const isRegister = mode === 'register';
+    return '<h2>' + (isRegister ? '创建账号' : '登录 Super Nature') + '</h2>' +
+      '<p class="m-sub">' + (SN.apiMode ? '登录后收藏、投稿、评论等记录会保存到服务器。' : '演示原型：任意账号密码均可登录，数据不会上传。') + '</p>' +
+      '<div class="auth-tabs"><button class="' + (!isRegister ? 'is-active' : '') + '" type="button" data-auth-tab="login">登录</button><button class="' + (isRegister ? 'is-active' : '') + '" type="button" data-auth-tab="register">注册</button></div>' +
+      '<form class="auth-form" data-auth-form data-auth-mode="' + (isRegister ? 'register' : 'login') + '">' +
+      (isRegister
+        ? '<div class="field"><label>昵称</label><input class="input" name="nickname" type="text" placeholder="2–24 个字符，不能重复" autocomplete="nickname" required></div>' +
+          '<div class="field"><label>安全邮箱 <span class="tiny muted">（可选）</span></label><input class="input" name="email" type="email" placeholder="name@example.com" autocomplete="email"></div>' +
+          '<div class="field"><label>手机号 <span class="tiny muted">（可选）</span></label><input class="input" name="phone" type="tel" placeholder="用于登录与安全验证" autocomplete="tel"></div>'
+        : '<div class="field"><label>昵称 / 邮箱 / 手机号</label><input class="input" name="account" type="text" placeholder="user10086 或 name@example.com" value="user10086" autocomplete="username"></div>') +
+      '<div class="field"><label>密码</label><input class="input" name="password" type="password" placeholder="至少 6 位" value="' + (isRegister ? '' : '123456') + '" autocomplete="' + (isRegister ? 'new-password' : 'current-password') + '" required></div>' +
+      (isRegister ? '<div class="field"><label>确认密码</label><input class="input" name="passwordConfirm" type="password" placeholder="再次输入密码" autocomplete="new-password" required></div>' : '') +
+      '<p class="tiny" data-auth-error style="color:var(--accent); margin:0 0 8px; min-height:16px"></p>' +
+      (!isRegister ? '<div class="row-between"><label class="check"><input type="checkbox" checked> 记住我</label><a class="small" href="about.html#faq" style="color:var(--accent)">忘记密码？</a></div>' : '') +
+      '<button class="btn btn--block" type="submit">' + (isRegister ? '创建账号' : '登录') + '</button>' +
+      '<p class="tiny muted center">' + (SN.apiMode ? '账号由 Super Nature 服务器管理；' : '') + '登录即表示同意《使用条款》与《隐私说明》</p></form>';
   };
 
   SN.openLogin = function (mode, onSuccess) {
@@ -317,15 +343,58 @@
       SN.openLogin(btn.dataset.authTab, onSuccess);
     }));
     const form = SN.qs('[data-auth-form]');
-    if (form) form.addEventListener('submit', (e) => {
+    if (!form) return;
+    form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      SN.auth.login();
-      SN.toast('已登录（演示）');
-      SN.closeModal();
-      const u = new URL(location.href);
-      u.searchParams.delete('guest');
-      u.searchParams.delete('owner');
-      location.href = u.toString();
+      const isRegister = form.dataset.authMode === 'register';
+      const errEl = SN.qs('[data-auth-error]', form);
+      const submit = SN.qs('button[type="submit"]', form);
+      const showError = (msg) => { if (errEl) errEl.textContent = msg || ''; };
+      showError('');
+      const data = new FormData(form);
+      const finish = (user) => {
+        SN.session = { loggedIn: true, user: user || null };
+        SN.closeModal();
+        if (typeof onSuccess === 'function') onSuccess(user);
+        else {
+          const u = new URL(location.href);
+          u.searchParams.delete('guest');
+          u.searchParams.delete('owner');
+          location.href = u.toString();
+        }
+      };
+      if (!SN.apiMode) {
+        SN.auth.login();
+        finish(null);
+        return;
+      }
+      const account = String(data.get('account') || '').trim();
+      const password = String(data.get('password') || '');
+      if (!isRegister && (!account || !password)) { showError('请填写账号和密码'); return; }
+      if (isRegister) {
+        if (String(data.get('nickname') || '').trim().length < 2) { showError('昵称至少需要 2 个字符'); return; }
+        if (password.length < 6) { showError('密码至少需要 6 个字符'); return; }
+        if (password !== String(data.get('passwordConfirm') || '')) { showError('两次输入的密码不一致'); return; }
+      }
+      if (submit) { submit.disabled = true; submit.dataset.label = submit.textContent; submit.textContent = isRegister ? '创建中…' : '登录中…'; }
+      try {
+        let res;
+        if (isRegister) {
+          res = await SN.api.post('/api/auth/register', {
+            nickname: String(data.get('nickname') || '').trim(),
+            email: String(data.get('email') || '').trim(),
+            phone: String(data.get('phone') || '').trim(),
+            password,
+            passwordConfirm: String(data.get('passwordConfirm') || '')
+          });
+        } else {
+          res = await SN.api.post('/api/auth/login', { account, password });
+        }
+        finish(res.user);
+      } catch (error) {
+        showError(error.message || '操作失败，请稍后重试');
+        if (submit) { submit.disabled = false; submit.textContent = submit.dataset.label || (isRegister ? '创建账号' : '登录'); }
+      }
     });
   };
 
@@ -351,12 +420,22 @@
     }).join('');
   };
 
-  SN.mountComments = function (containerId, comments, onChange) {
+  SN.mountComments = function (containerId, comments, onChange, context) {
     const box = document.getElementById(containerId);
     if (!box) return;
     const paint = () => { box.innerHTML = SN.commentListHtml(comments); };
     const persist = () => { if (typeof onChange === 'function') onChange(comments); };
-    box.onclick = (e) => {
+    const user = SN.auth.user();
+    const useApi = !!(SN.apiMode && context);
+    const endpoint = useApi ? (context.type === 'post'
+      ? '/api/posts/' + encodeURIComponent(context.id) + '/comments'
+      : '/api/articles/' + encodeURIComponent(context.id) + '/comments') : null;
+    const replaceTree = (tree) => {
+      if (!Array.isArray(tree)) return;
+      comments.splice(0, comments.length, ...tree);
+      paint(); persist();
+    };
+    box.onclick = async (e) => {
       const btn = e.target.closest('[data-c-act]');
       if (!btn) return;
       e.preventDefault();
@@ -368,43 +447,53 @@
       const target = ri != null ? (c.replies || [])[ri] : c;
       if (!target) return;
       const act = btn.dataset.cAct;
-      if (act === 'like') {
-        target.likes = Number(target.likes) || 0;
-        if (target.liked) {
-          target.likes = Math.max(0, target.likes - 1);
-          target.liked = false;
-        } else {
-          target.likes += 1;
-          target.liked = true;
-          target.disliked = false;
+      if (act === 'like' || act === 'down') {
+        const type = act === 'like' ? 'like' : 'dislike';
+        if (SN.apiMode && target.id) {
+          try {
+            const res = await SN.api.post('/api/comments/' + encodeURIComponent(target.id) + '/react', { type });
+            target.likes = res.likes; target.dislikes = res.dislikes;
+            target.liked = res.liked; target.disliked = res.disliked;
+            paint(); persist();
+          } catch (error) { SN.toast(error.message || '操作失败'); }
+          return;
         }
-        paint(); persist();
-        return;
-      }
-      if (act === 'down') {
-        if (target.disliked) {
+        if (type === 'like') {
+          target.likes = Number(target.likes) || 0;
+          if (target.liked) { target.likes = Math.max(0, target.likes - 1); target.liked = false; }
+          else { target.likes += 1; target.liked = true; target.disliked = false; }
+        } else if (target.disliked) {
           target.disliked = false;
         } else {
-          if (target.liked) {
-            target.liked = false;
-            target.likes = Math.max(0, (Number(target.likes) || 0) - 1);
-          }
+          if (target.liked) { target.liked = false; target.likes = Math.max(0, (Number(target.likes) || 0) - 1); }
           target.disliked = true;
         }
         paint(); persist();
         return;
       }
-      if (act === 'report') { SN.openReportModal(target.name); return; }
+      if (act === 'report') {
+        SN.openReportModal({ targetType: 'comment', targetId: target.id, label: target.name });
+        return;
+      }
       if (act === 'reply') {
         SN.openModal('<h2>回复 ' + SN.esc(target.name) + '</h2><p class="m-sub">回复会立即展示；系统会先做 AI 敏感词检测，不再默认送管理员审核。</p>' +
           '<form class="auth-form" data-comment-reply-form><div class="field"><label>回复内容</label><textarea class="textarea" name="reply" placeholder="写下你的回复…" style="min-height:90px" required></textarea></div><div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn btn--accent" type="submit">发布回复</button></div></form>');
         const form = SN.qs('[data-comment-reply-form]');
-        if (form) form.addEventListener('submit', (ev) => {
+        if (form) form.addEventListener('submit', async (ev) => {
           ev.preventDefault();
           const text = (form.querySelector('[name="reply"]').value || '').trim();
           if (!text) { SN.toast('请填写回复内容'); return; }
+          if (useApi && target.id) {
+            try {
+              const res = await SN.api.post(endpoint, { content: text, parentId: target.id });
+              SN.closeModal();
+              replaceTree(res.comments || []);
+              SN.toast('回复已发布 · AI 敏感词检测通过');
+            } catch (error) { SN.toast(error.message || '回复失败'); }
+            return;
+          }
           c.replies = c.replies || [];
-          c.replies.push({ name: '用户10086', color: 'c1', time: '刚刚', text, likes: 0 });
+          c.replies.push({ name: user ? user.name : '用户', color: user ? user.color : 'c1', time: '刚刚', text, likes: 0 });
           SN.closeModal();
           paint(); persist();
           SN.toast('回复已发布 · AI 敏感词检测通过');
@@ -418,9 +507,12 @@
   SN.openCallModal = function (preselectId) {
     if (!SN.auth.isLoggedIn()) { SN.openLogin('login'); return; }
     const call = SN.data.currentCall;
+    const meId = SN.auth.currentUserId();
     const owned = SN.data.articles.filter((a) => {
-      if (a.author.kind === 'self') return a.author.id === 'u10086';
-      return SN.data.identities.some((i) => i.id === a.author.id && i.owner === 'u10086');
+      if (SN.apiMode && a.statusKey && a.statusKey !== 'published') return false;
+      if (a.isOwner) return true;
+      if (a.author.kind === 'self') return a.author.id === meId;
+      return SN.data.identities.some((i) => (i.id === a.author.id || i.id === a.author.identityId) && i.owner === meId);
     });
     const submitted = SN.store ? SN.store.getCallSubmissions() : [];
     const rows = owned.map((a) => `<label class="call-pick">
@@ -457,7 +549,7 @@
     const people = (peopleIds && peopleIds.length ? peopleIds.map((id) => SN.person(id)) : SN.allPeople().slice(0, 8)).filter(Boolean);
     SN.openModal('<p class="eyebrow">PEOPLE / 用户</p><h2 style="margin-top:8px">' + title + '</h2><p class="m-sub">' + subtitle + '</p>' +
       '<div class="people-list">' + people.map((p) => {
-        const isUser = p.id === 'u10086';
+        const isUser = p.id === SN.auth.currentUserId();
         return '<div class="person-row">' +
           '<a href="profile.html?id=' + encodeURIComponent(p.id) + '" target="_blank" rel="noopener">' + SN.avatar(p.name, p.color || 'c1', 'sm') + '</a>' +
           '<div><h4><a href="profile.html?id=' + encodeURIComponent(p.id) + '" target="_blank" rel="noopener">' + SN.esc(p.name) + '</a></h4><span class="p-handle">@' + SN.esc(p.handle || p.id) + ' · ' + SN.esc(p.role || '读者') + '</span><p class="p-bio">' + SN.esc(p.bio || '') + '</p></div>' +
@@ -475,10 +567,29 @@
   };
 
   SN.openReportModal = function (target) {
-    SN.openModal('<p class="eyebrow">REPORT / 举报</p><h2 style="margin-top:8px">举报 ' + SN.esc(target) + '</h2><p class="m-sub">请选择举报类型并补充说明。处理结果会通过站内消息通知你。</p>' +
-      '<form class="auth-form" data-report-msg><div class="field"><label>举报类型</label><select class="select"><option>私信骚扰</option><option>人身攻击 / 辱骂</option><option>垃圾广告</option><option>冒充身份</option><option>其他</option></select></div><div class="field"><label>补充说明</label><textarea class="textarea" placeholder="请描述发生了什么，便于管理员核查。" style="min-height:86px"></textarea></div><div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn btn--accent" type="submit">提交举报</button></div></form>');
+    const info = target && typeof target === 'object' ? target : { label: target, targetType: null, targetId: null };
+    const label = info.label || info.title || '内容';
+    SN.openModal('<p class="eyebrow">REPORT / 举报</p><h2 style="margin-top:8px">举报 ' + SN.esc(label) + '</h2><p class="m-sub">请选择举报类型并补充说明。处理结果会通过站内消息通知你。</p>' +
+      '<form class="auth-form" data-report-msg><div class="field"><label>举报类型</label><select class="select" name="reasonCode"><option>私信骚扰</option><option>人身攻击 / 辱骂</option><option>垃圾广告</option><option>冒充身份</option><option>违规内容</option><option>分区不符</option><option>转载未声明</option><option>其他</option></select></div><div class="field"><label>补充说明</label><textarea class="textarea" name="reasonText" placeholder="请描述发生了什么，便于管理员核查。" style="min-height:86px"></textarea></div><p class="tiny" data-report-error style="color:var(--accent);margin:0 0 8px"></p><div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn btn--accent" type="submit">提交举报</button></div></form>');
     const form = SN.qs('[data-report-msg]');
-    if (form) form.addEventListener('submit', (e) => { e.preventDefault(); SN.closeModal(); SN.toast('举报已提交，工单已生成'); });
+    if (!form) return;
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!SN.auth.isLoggedIn()) { SN.openLogin('login'); return; }
+      const reasonCode = form.querySelector('[name="reasonCode"]')?.value || '其他';
+      const reasonText = form.querySelector('[name="reasonText"]')?.value || '';
+      if (!SN.apiMode || !info.targetType || !info.targetId) {
+        SN.closeModal(); SN.toast('举报已提交，工单已生成'); return;
+      }
+      try {
+        const res = await SN.api.post('/api/reports', { targetType: info.targetType, targetId: info.targetId, reasonCode, reasonText });
+        SN.closeModal();
+        SN.toast('举报已提交，工单号 ' + (res.reportId || '已生成'));
+      } catch (error) {
+        const err = form.querySelector('[data-report-error]');
+        if (err) err.textContent = error.message || '提交失败';
+      }
+    });
   };
 
   SN.openBlockModal = function (target, onConfirm) {

@@ -48,7 +48,7 @@
             <div class="form-section__head"><span class="form-section__no">04</span><div><h2>身份与分区</h2><p>不同分区对身份类型有不同限制；支持多个身份联合投稿。</p></div></div>
             <div class="form-grid">
               <div class="field"><label>投稿身份 <span class="req">*</span></label><select class="select" id="identity-select">${identities.map((i) => `<option value="${i.id}" data-kind="${i.kind}">${SN.esc(i.name)} · ${i.kind === 'self' ? '本尊' : '虚拟身份'}</option>`).join('')}</select><span class="hint" id="identity-hint">A 区仅允许本尊身份；D 区须与目标文章作者身份类别一致。</span></div>
-              <div class="field"><label>联合投稿（可选）</label><button class="btn btn--ghost" type="button" data-joint>邀请其他用户的身份</button><span class="hint">对方接受邀请后，才会出现在作者栏。</span></div>
+              <div class="field"><label>联合投稿（可选）</label><button class="btn btn--ghost" type="button" data-joint>${SN.icon('users')}添加联合投稿身份</button><div id="joint-list" class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px"></div>${editArticle && (editArticle.coauthors || []).length ? `<div class="tiny muted" style="margin-top:6px">当前联合作者：${editArticle.coauthors.map((c) => SN.esc(c.name)).join('、')}</div>` : ''}<span class="hint">对方接受邀请后才会出现在作者栏；自己的其他身份会自动接受；每篇文章最多 8 位联合作者。</span></div>
               <div class="field full"><label>投稿分区 <span class="req">*</span></label><div class="radio-row" id="zone-options">${d.zones.map((z) => `<label class="radio-pill"><input type="radio" name="zone" value="${z.key}"${z.key === 'C' ? ' checked' : ''}>${z.key} · ${z.name}</label>`).join('')}</div><span class="hint" id="zone-hint">C 区允许本尊或虚拟身份，支持设定集与假文献格式。</span></div>
             </div>
           </div>
@@ -197,6 +197,61 @@
     function collectCitations() {
       return Array.from(document.querySelectorAll('#cite-list [data-cite]')).map((el) => el.textContent.replace(/×\s*$/, '').trim()).filter(Boolean);
     }
+
+    const currentUser = SN.auth.user();
+    const jointSelections = [];
+    const jointList = document.getElementById('joint-list');
+    function renderJointSelections() {
+      if (!jointList) return;
+      jointList.innerHTML = jointSelections.map((sel) => `<span class="chip is-active" title="${SN.esc(sel.contribution || '未填写贡献说明')}">${SN.esc(sel.name)}${sel.owner === (currentUser && currentUser.id) ? ' · 自动接受' : ''}${sel.contribution ? ` · ${SN.esc(sel.contribution)}` : ''} <button type="button" data-joint-remove="${SN.esc(sel.identityId)}" style="border:0;background:none;color:inherit;padding:0;font-size:12px">×</button></span>`).join('');
+    }
+    renderJointSelections();
+    if (jointList) jointList.addEventListener('click', (e) => {
+      const remove = e.target.closest('[data-joint-remove]');
+      if (!remove) return;
+      const index = jointSelections.findIndex((x) => x.identityId === remove.dataset.jointRemove);
+      if (index >= 0) jointSelections.splice(index, 1);
+      renderJointSelections();
+    });
+    function openJointModal() {
+      if (!SN.apiMode) { SN.toast('联合投稿邀请需要连接后端'); return; }
+      const primaryId = identity ? identity.value : '';
+      const busy = new Set([primaryId, ...((editArticle && editArticle.coauthors) || []).map((c) => c.identityId || c.id), ...jointSelections.map((s) => s.identityId)]);
+      const blockedOwners = new Set(SN.store && SN.store.getBlocks ? SN.store.getBlocks() : []);
+      const candidates = d.identities.filter((i) => !busy.has(i.id) && !blockedOwners.has(i.owner));
+      const existingCount = ((editArticle && editArticle.coauthors) || []).length;
+      if (existingCount + jointSelections.length >= 8) { SN.toast('每篇文章最多可以有 8 位联合作者'); return; }
+      if (!candidates.length) {
+        SN.openModal(`<p class="eyebrow">JOINT SUBMISSION</p><h2>没有可以邀请的身份</h2><p class="m-sub">你已添加当前可邀请的身份，或剩余用户都在拉黑关系中。</p><div class="row" style="justify-content:flex-end"><button class="btn btn--accent" type="button" data-close>知道了</button></div>`);
+        return;
+      }
+      SN.openModal(`<p class="eyebrow">JOINT SUBMISSION</p><h2>添加联合投稿身份</h2><p class="m-sub">自己的其他身份会自动接受；其他用户的身份会收到站内邀请，接受后才会出现在作者栏。</p>
+        <form class="auth-form" data-joint-form>
+          <div class="field"><label>身份</label><select class="select" name="identityId" required>${candidates.map((i) => {
+            const ownerName = (d.users && d.users[i.owner] && d.users[i.owner].name) || i.owner;
+            return `<option value="${SN.esc(i.id)}">${SN.esc(i.name)}（${i.kind === 'self' ? '本尊' : '虚拟'} · ${SN.esc(ownerName)}${i.owner === (currentUser && currentUser.id) ? ' · 你的身份' : ''}）</option>`;
+          }).join('')}</select></div>
+          <div class="field"><label>贡献说明（可选）</label><input class="input" name="contribution" maxlength="200" placeholder="例如：共同撰写第三章 / 提供地图设定"></div>
+          <div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn btn--accent" type="submit">添加</button></div>
+        </form>`);
+      const jointForm = SN.qs('[data-joint-form]');
+      if (!jointForm) return;
+      jointForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const selectedId = jointForm.querySelector('[name="identityId"]').value;
+        const found = d.identities.find((i) => i.id === selectedId);
+        if (!found) return;
+        jointSelections.push({ identityId: found.id, name: found.name, kind: found.kind, owner: found.owner, contribution: (jointForm.querySelector('[name="contribution"]').value || '').trim() });
+        renderJointSelections();
+        SN.closeModal();
+      });
+    }
+    document.querySelectorAll('[data-joint]').forEach((b) => b.addEventListener('click', openJointModal));
+    if (identity) identity.addEventListener('change', () => {
+      const before = jointSelections.length;
+      for (let i = jointSelections.length - 1; i >= 0; i--) if (jointSelections[i].identityId === identity.value) jointSelections.splice(i, 1);
+      if (jointSelections.length !== before) renderJointSelections();
+    });
     if (form) form.addEventListener('submit', (e) => {
       e.preventDefault();
       const title = form.querySelector('[name="title"]').value.trim();
@@ -217,7 +272,7 @@
       if (!editing && !selectedFile) { SN.toast('请先上传正文文件（PDF / DOCX / JPG）'); return; }
       if (selectedFile && selectedFile.size > 25 * 1024 * 1024) { SN.toast('正文文件不能超过 25MB'); return; }
       SN.openModal(`<h2>确认发布？</h2><p class="m-sub">发布后文章会进入 ${zone} 区审核队列。${editing ? '修改后的文章会先隐藏，审核通过后重新显示。' : ''}</p>
-        <dl class="data-list"><div class="data-row"><dt>标题</dt><dd>${SN.esc(title)}</dd></div><div class="data-row"><dt>分区</dt><dd>${SN.zone(zone).key} · ${SN.zone(zone).name}</dd></div><div class="data-row"><dt>身份</dt><dd>${SN.esc(identityName)}</dd></div><div class="data-row"><dt>类型</dt><dd>${isDebateNow ? '论战文章' : '普通文章'}</dd></div><div class="data-row"><dt>季刊</dt><dd>${document.getElementById('journal-check').checked ? '应征 2027 春季刊' : '不应征'}</dd></div></dl>
+        <dl class="data-list"><div class="data-row"><dt>标题</dt><dd>${SN.esc(title)}</dd></div><div class="data-row"><dt>分区</dt><dd>${SN.zone(zone).key} · ${SN.zone(zone).name}</dd></div><div class="data-row"><dt>身份</dt><dd>${SN.esc(identityName)}</dd></div>${jointSelections.length ? `<div class="data-row"><dt>联合投稿</dt><dd>${jointSelections.map((s) => `${SN.esc(s.name)}（${s.owner === (currentUser && currentUser.id) ? '自动接受' : '待邀请'}）`).join('、')}</dd></div>` : ''}<div class="data-row"><dt>类型</dt><dd>${isDebateNow ? '论战文章' : '普通文章'}</dd></div><div class="data-row"><dt>季刊</dt><dd>${document.getElementById('journal-check').checked ? '应征 2027 春季刊' : '不应征'}</dd></div></dl>
         <div class="row" style="justify-content:flex-end;margin-top:20px"><button class="btn btn--ghost" data-close>再检查一下</button><button class="btn btn--accent" data-confirm-publish>确认发布</button></div>`);
       const confirm = SN.qs('[data-confirm-publish]');
       if (confirm) confirm.addEventListener('click', async () => {
@@ -251,9 +306,23 @@
           const res = editing
             ? await SN.api.patch('/api/articles/' + encodeURIComponent(editing), payload)
             : await SN.api.post('/api/articles', payload);
-          SN.closeModal();
-          SN.toast(editing ? '修改稿已重新提交审核' : '已提交审核，预计 1–3 个工作日');
           const targetId = (res.article && res.article.id) || editing;
+          const jointFailures = [];
+          for (const selection of jointSelections) {
+            try {
+              await SN.api.post('/api/articles/' + encodeURIComponent(targetId) + '/coauthors', {
+                identityId: selection.identityId, contribution: selection.contribution || ''
+              });
+            } catch (error) {
+              jointFailures.push(`${selection.name}：${error.message || '邀请发送失败'}`);
+            }
+          }
+          SN.closeModal();
+          if (jointFailures.length) {
+            SN.openModal(`<p class="eyebrow">JOINT SUBMISSION</p><h2>文章已提交，部分邀请未发送</h2><p class="m-sub">你可以在稍后的修改页面重新添加这些身份。</p><div class="notice" style="line-height:1.8">${jointFailures.map((x) => SN.esc(x)).join('<br>')}</div><div class="row" style="justify-content:flex-end;margin-top:18px"><a class="btn btn--accent" href="article.html?id=${encodeURIComponent(targetId)}">查看文章</a></div>`);
+            return;
+          }
+          SN.toast(jointSelections.length ? '文章已提交，联合投稿身份已处理' : (editing ? '修改稿已重新提交审核' : '已提交审核，预计 1–3 个工作日'));
           setTimeout(() => { location.href = 'article.html?id=' + encodeURIComponent(targetId); }, 500);
         } catch (error) {
           confirm.disabled = false;
@@ -264,7 +333,6 @@
     });
     document.addEventListener('click', (e) => {
       if (e.target.closest('[data-draft]')) SN.toast('草稿功能尚未接入；当前提交会进入审核。');
-      if (e.target.closest('[data-joint]')) SN.toast('联合投稿邀请接口已预留，当前版本先支持主投稿身份。');
       const citeBtn = e.target.closest('[data-cite] button');
       if (citeBtn) citeBtn.closest('[data-cite]').remove();
     });

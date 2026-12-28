@@ -22,6 +22,7 @@ const router = createRouter();
 require('./routes/auth').register(router);
 require('./routes/users').register(router);
 require('./routes/articles').register(router);
+require('./routes/coauthors').register(router);
 require('./routes/comments').register(router);
 require('./routes/posts').register(router);
 require('./routes/journals').register(router);

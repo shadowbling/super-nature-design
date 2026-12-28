@@ -117,6 +117,7 @@ function register(router) {
         if (type === 'keyword') return (a.tags || []).some((t) => t.toLowerCase().includes(needle));
         return a.title.toLowerCase().includes(needle) || a.no.toLowerCase().includes(needle) ||
           a.abstract.toLowerCase().includes(needle) || (a.author.name || '').toLowerCase().includes(needle) ||
+          (a.coauthors || []).some((c) => (c.name || '').toLowerCase().includes(needle)) ||
           (a.tags || []).some((t) => t.toLowerCase().includes(needle));
       });
     }

@@ -9,7 +9,7 @@
   let postId = params.get('post') || (d.channelReplies[0] && d.channelReplies[0].postId) || '';
   const expanded = { dm: root === 'dm', notices: root === 'notices', channel: root === 'channel' };
   const blocked = new Set(SN.store ? SN.store.getBlocks() : []);
-  const categories = ['全部', '审核', '评论', '论战', '季刊', '系统'];
+  const categories = ['全部', '审核', '评论', '论战', '季刊', '联合', '系统'];
 
   window.SN_PAGE = function () {
     if (!SN.auth.isLoggedIn()) {

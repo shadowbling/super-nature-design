@@ -21,10 +21,10 @@
     const k = state.q.toLowerCase();
     return base.filter((a) => {
       if (state.type === 'title') return a.title.toLowerCase().includes(k);
-      if (state.type === 'author') return a.author.name.toLowerCase().includes(k) || a.author.handle && a.author.handle.toLowerCase().includes(k);
+      if (state.type === 'author') return a.author.name.toLowerCase().includes(k) || a.author.handle && a.author.handle.toLowerCase().includes(k) || (a.coauthors || []).some((c) => (c.name || '').toLowerCase().includes(k));
       if (state.type === 'no') return a.no.toLowerCase().includes(k);
       if (state.type === 'keyword') return a.tags.some((t) => t.toLowerCase().includes(k));
-      return (a.title + a.abstract + a.author.name + a.no + a.tags.join('')).toLowerCase().includes(k);
+      return (a.title + a.abstract + a.author.name + (a.coauthors || []).map((c) => c.name).join('') + a.no + a.tags.join('')).toLowerCase().includes(k);
     });
   }
 

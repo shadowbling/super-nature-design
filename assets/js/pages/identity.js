@@ -9,7 +9,7 @@
 
   window.SN_PAGE = function () {
     const works = d.articles
-      .filter((a) => (a.author.identityId === identity.id || a.author.id === identity.id || (a.author.name === identity.name && a.author.kind === (identity.kind === 'virtual' ? 'virtual' : 'self'))) && a.status !== '待审核' && a.status !== '锁定')
+      .filter((a) => ((a.author.identityId === identity.id || a.author.id === identity.id || (a.author.name === identity.name && a.author.kind === (identity.kind === 'virtual' ? 'virtual' : 'self')) || (a.coauthors || []).some((c) => c.identityId === identity.id || c.id === identity.id))) && a.status !== '待审核' && a.status !== '锁定')
       .sort((a, b) => b.date.localeCompare(a.date));
     const ownerIdentities = owner ? d.identities.filter((i) => i.owner === owner.id && i.id !== identity.id) : [];
 

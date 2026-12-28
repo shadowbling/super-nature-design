@@ -215,7 +215,7 @@ function buildSnapshot(viewer) {
     if (a.status === 'published') return true;
     if (!viewer) return false;
     if (a.author_owner_id === viewer.id) return true;
-    if (coauthorsByArticle.has(a.id) && coauthorsByArticle.get(a.id).some((c) => c.owner_id === viewer.id)) return true;
+    if (coauthorsByArticle.has(a.id) && coauthorsByArticle.get(a.id).some((c) => c.owner === viewer.id)) return true;
     return false;
   }
 
@@ -265,7 +265,7 @@ function buildSnapshot(viewer) {
     const journalId = articleJournal.get(a.id);
     const journal = journalId ? journalById.get(journalId) : null;
     const coauthors = (coauthorsByArticle.get(a.id) || []).filter((c) => c.role !== 'primary').map((c) => ({
-      id: c.kind === 'self' ? c.owner_id : c.id, identityId: c.id, name: c.name, kind: c.kind, avatar: c.avatar, color: c.color, owner: c.owner_id
+      id: c.kind === 'self' ? c.owner : c.id, identityId: c.id, name: c.name, kind: c.kind, avatar: c.avatar, color: c.color, owner: c.owner
     }));
     const isOwner = !!viewer && (a.author_owner_id === viewer.id || coauthors.some((c) => c.owner === viewer.id));
     return {

@@ -37,11 +37,12 @@
                 <div class="act"><a class="text-link" href="identity.html?id=${i.id}">作品</a><button class="btn btn--ghost btn--sm" type="button" data-edit="${i.id}">编辑</button><button class="btn btn--quiet btn--sm" type="button" data-use>使用</button>${i.kind === 'self' ? '<span class="tiny dim">本尊不可删除</span>' : `<button class="btn btn--quiet btn--sm" type="button" data-delete="${i.id}" style="color:var(--danger)">删除</button>`}</div>
               </div>`).join('')}
             </div>
+            <div class="panel" id="coauthor-accepted" style="margin-top:16px"><div class="side-title"><h3>已接受的联合投稿</h3><span>CO-AUTHOR</span></div><div class="small muted" id="coauthor-accepted-body">加载中…</div></div>
             <div class="notice" style="margin-top:16px">虚拟身份不能用于 A 区投稿，也不能用来反驳本尊身份的文章。系统会在提交时校验身份类别，不通过则直接拦截。编辑可修改名称与简介；删除仅对虚拟身份开放。</div>
           </div>
           <aside class="profile-side">
             <div class="panel"><div class="side-title"><h3>身份规则</h3><span>RULES</span></div><dl class="data-list"><div class="data-row"><dt>A 区</dt><dd>仅本尊</dd></div><div class="data-row"><dt>B / C / E 区</dt><dd>本尊或虚拟</dd></div><div class="data-row"><dt>D 区</dt><dd>与目标文章一致</dd></div><div class="data-row"><dt>联合投稿</dt><dd>需对方接受邀请</dd></div></dl><a class="text-link" style="margin-top:12px" href="about.html#identities">身份说明 ${SN.icon('arrow')}</a></div>
-            <div class="panel"><div class="side-title"><h3>待处理的邀请</h3><span>INVITES</span></div><p class="small muted" style="line-height:1.75">帕拉拉邀请你以“用户10086”身份联合投稿《潮汐图书馆》。</p><div class="row" style="margin-top:10px"><button class="btn btn--sm" data-accept>接受</button><button class="btn btn--ghost btn--sm">拒绝</button></div></div>
+            <div class="panel" id="coauthor-invites"><div class="side-title"><h3>待处理的邀请</h3><span>INVITES</span></div><div class="small muted" id="coauthor-invites-body">加载中…</div></div>
             <div class="quote-block"><p>“换一个身份说话，不是为了逃避责任，而是为了让另一种立场有机会被听见。”</p><cite>—— 身份管理说明</cite></div>
           </aside>
         </div>
@@ -57,7 +58,61 @@
       const i = d.identities.find((x) => x.id === b.dataset.delete);
       if (i) deleteIdentity(i);
     }));
-    SN.qsa('[data-accept]').forEach((b) => b.addEventListener('click', () => { b.textContent = '已接受'; b.disabled = true; SN.toast('已接受联合投稿邀请'); }));
+    loadCoauthorPanels();
+  }
+
+  async function loadCoauthorPanels() {
+    const pendingBox = document.getElementById('coauthor-invites-body');
+    const acceptedBox = document.getElementById('coauthor-accepted-body');
+    if (!SN.apiMode) {
+      if (pendingBox) pendingBox.innerHTML = '<p class="small muted" style="margin:0">连接后端后可使用联合投稿邀请。</p>';
+      if (acceptedBox) acceptedBox.innerHTML = '<p class="small muted" style="margin:0">连接后端后显示联合投稿记录。</p>';
+      return;
+    }
+    try {
+      const res = await SN.api.get('/api/me/coauthor-invitations');
+      renderCoauthorPanels(res.pending || [], res.accepted || []);
+    } catch (error) {
+      const message = `<p class="small muted" style="margin:0">联合投稿信息读取失败：${SN.esc(error.message || '请稍后重试')}</p>`;
+      if (pendingBox) pendingBox.innerHTML = message;
+      if (acceptedBox) acceptedBox.innerHTML = message;
+    }
+  }
+
+  function renderCoauthorPanels(pending, accepted) {
+    const pendingBox = document.getElementById('coauthor-invites-body');
+    const acceptedBox = document.getElementById('coauthor-accepted-body');
+    if (pendingBox) {
+      pendingBox.innerHTML = pending.length ? pending.map((inv) => `<div style="padding:10px 0;border-top:1px solid var(--rule)">
+        <strong style="font-size:11.5px;line-height:1.6">${SN.esc(inv.title)}</strong>
+        <p class="tiny muted" style="line-height:1.7;margin:4px 0 0">${SN.esc(inv.inviterName)} 邀请你的身份「${SN.esc(inv.identityName)}」联合投稿。${inv.contribution ? '贡献：' + SN.esc(inv.contribution) : ''}</p>
+        <p class="tiny muted" style="margin:4px 0 8px">有效期至 ${SN.esc(String(inv.expiresAt || '').slice(0, 10))}</p>
+        <div class="row" style="gap:6px"><button class="btn btn--sm" type="button" data-coauthor-action="accept" data-article-id="${SN.esc(inv.articleId)}" data-identity-id="${SN.esc(inv.identityId)}">接受</button><button class="btn btn--ghost btn--sm" type="button" data-coauthor-action="decline" data-article-id="${SN.esc(inv.articleId)}" data-identity-id="${SN.esc(inv.identityId)}">拒绝</button></div>
+      </div>`).join('') : '<p class="small muted" style="margin:0">暂无待处理的邀请。</p>';
+    }
+    if (acceptedBox) {
+      acceptedBox.innerHTML = accepted.length ? accepted.map((item) => {
+        const parts = (item.participants || []).map((p) => `${p.name}${p.role === 'primary' ? '（主投稿）' : ''}${p.contribution ? '：' + p.contribution : ''}`).join('；');
+        return `<div style="padding:10px 0;border-top:1px solid var(--rule)">
+          <div class="row-between"><a class="text-link" href="article.html?id=${encodeURIComponent(item.articleId)}" target="_blank" rel="noopener">${SN.esc(item.title)} ${SN.icon('arrow')}</a><span class="tiny muted">${SN.esc(item.articleStatus || '')}</span></div>
+          <p class="tiny muted" style="line-height:1.7;margin:5px 0 0">你的身份「${SN.esc(item.identityName)}」· 贡献：${SN.esc(item.contribution || '未填写')}</p>
+          <p class="tiny muted" style="line-height:1.7;margin:3px 0 0">参与者：${SN.esc(parts || '—')}</p>
+        </div>`;
+      }).join('') : '<p class="small muted" style="margin:0">还没有已接受的联合投稿。</p>';
+    }
+    SN.qsa('[data-coauthor-action]').forEach((btn) => btn.addEventListener('click', async () => {
+      if (!SN.apiMode) return;
+      const action = btn.dataset.coauthorAction;
+      btn.disabled = true;
+      try {
+        await SN.api.post('/api/me/coauthor-invitations/' + encodeURIComponent(btn.dataset.articleId) + '/' + encodeURIComponent(btn.dataset.identityId) + '/' + action, {});
+        SN.toast(action === 'accept' ? '已接受联合投稿邀请' : '已拒绝联合投稿邀请');
+        await loadCoauthorPanels();
+      } catch (error) {
+        btn.disabled = false;
+        SN.toast(error.message || '邀请操作失败');
+      }
+    }));
   }
 
   function openIdentity(identity) {

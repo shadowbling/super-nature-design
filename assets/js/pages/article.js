@@ -90,6 +90,7 @@
               <div class="who"><strong><a href="${SN.authorHref(article.author)}" target="_blank" rel="noopener">${SN.esc(article.author.name)}</a></strong><span>${article.author.kind === 'virtual' ? '虚拟身份' : '本尊身份'} · ${SN.date(article.date)} 投稿</span></div>
               <div class="meta"><span>${SN.num(article.views)} 阅读</span><span>${article.comments} 评论</span><span>${stats.up} 赞 · ${stats.down} 踩</span></div>
             </div>
+            ${(article.coauthors || []).length ? `<div class="article-coauthors" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px"><span class="tiny muted">联合投稿</span>${article.coauthors.map((c) => `<a class="text-link" href="${SN.authorHref(c)}" target="_blank" rel="noopener">${SN.esc(c.name)}</a>`).join('<span class="tiny dim">·</span>')}</div>` : ''}
 
             <div class="article-abstract"><h4>摘要 / ABSTRACT</h4><p>${SN.esc(article.abstract)}</p></div>
             <div class="article-keywords"><span>关键词 / KEYWORDS</span><div>${article.tags.map((t) => `<a class="tag" href="library.html?tag=${encodeURIComponent(t)}">${SN.esc(t)}</a>`).join('')}</div></div>

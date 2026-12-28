@@ -61,11 +61,47 @@
     { label: '系统', items: [['scoring', '评分与规则', 'chart'], ['messages', '消息公告', 'message'], ['audit', '审计日志', 'audit'], ['roles', '管理员与权限', 'role']] }
   ];
 
+  const PAGE_PERMISSIONS = {
+    review: ['review.read', 'review.write'],
+    articles: ['content.read', 'content.write'],
+    journals: ['journal.read', 'journal.write'],
+    community: ['community.read', 'community.write'],
+    users: ['users.read'],
+    scoring: ['scoring.read'],
+    messages: ['notifications.write'],
+    audit: ['audit.read']
+  };
+
+  function adminIsSuper() {
+    const me = SN.adminUser || {};
+    const perms = me.permissions || [];
+    return me.roleId === 'role_super' || me.role === '超级管理员' || perms.includes('*');
+  }
+
+  function hasAdminPermission(...keys) {
+    if (!SN.adminServerMode || adminIsSuper()) return true;
+    const perms = (SN.adminUser && SN.adminUser.permissions) || [];
+    return keys.some((key) => perms.includes(key));
+  }
+
+  function pageAllowed(key) {
+    if (!SN.adminServerMode) return true;
+    if (key === 'dashboard') return true;
+    if (key === 'roles' || key === 'detail') return adminIsSuper();
+    const need = PAGE_PERMISSIONS[key] || [];
+    return !need.length || hasAdminPermission(...need);
+  }
+
+  const visibleNavGroups = () => navGroups.map((g) => ({
+    label: g.label,
+    items: g.items.filter(([key]) => pageAllowed(key))
+  })).filter((g) => g.items.length);
+
   const sidebar = () => `
     <aside class="admin-side" id="admin-side">
       <a class="admin-brand" href="../index.html"><span class="seal">SN</span><div><strong>SUPER NATURE</strong><span>ADMIN CONSOLE</span></div></a>
       <nav class="admin-nav" aria-label="后台导航">
-        ${navGroups.map((g) => `<div class="nav-group"><div class="nav-group__label">${g.label}</div>${g.items.map(([k, label, icon, n]) => `<a class="side-link${k === current ? ' is-active' : ''}" href="${k === 'dashboard' ? 'index.html' : k + '.html'}">${SN.icon(icon)}<span>${label}</span>${n ? `<span class="n">${n}</span>` : ''}</a>`).join('')}</div>`).join('')}
+        ${visibleNavGroups().map((g) => `<div class="nav-group"><div class="nav-group__label">${g.label}</div>${g.items.map(([k, label, icon, n]) => `<a class="side-link${k === current ? ' is-active' : ''}" href="${k === 'dashboard' ? 'index.html' : k + '.html'}">${SN.icon(icon)}<span>${label}</span>${n ? `<span class="n">${n}</span>` : ''}</a>`).join('')}</div>`).join('')}
       </nav>
       <div class="admin-side__foot">${SN.avatar(SN.adminUser ? SN.adminUser.name : '用户10086', 'c1', 'sm')}<div class="who"><strong>${SN.esc(SN.adminUser ? SN.adminUser.name : '用户10086')}</strong><span>${SN.esc(String(SN.adminUser ? SN.adminUser.role : 'SUPER ADMIN').toUpperCase())}</span></div><a href="../index.html">前台</a><button class="admin-logout" type="button" data-admin-logout>退出</button></div>
     </aside>`;
@@ -77,7 +113,7 @@
       <label class="admin-top__search">${SN.icon('search')}<input placeholder="搜索文章、用户、工单…" aria-label="后台搜索"></label>
       <div class="admin-top__actions">
         <a class="icon-btn" href="../index.html" title="返回前台">${SN.icon('external')}</a>
-        <a class="icon-btn" href="messages.html" title="消息">${SN.icon('bell')}<span class="badge-dot"></span></a>
+        ${pageAllowed('messages') ? `<a class="icon-btn" href="messages.html" title="消息">${SN.icon('bell')}<span class="badge-dot"></span></a>` : ''}
         ${SN.avatar(SN.adminUser ? SN.adminUser.name : '用户10086', 'c1', 'sm')}
       </div>
     </header>`;
@@ -101,7 +137,7 @@
     const weeks = [42, 55, 48, 66, 72, 58, 81, 76, 92, 88, 104, 96];
     const weeks2 = [31, 40, 38, 49, 55, 44, 62, 59, 71, 68, 82, 76];
     const max = Math.max(...weeks, ...weeks2);
-    return `${pageHead(`<a class="btn btn--ghost btn--sm" href="review.html">${SN.icon('file')}进入审核队列</a><button class="btn btn--sm" data-export>${SN.icon('download')}导出周报</button>`)}
+    return `${pageHead(`${pageAllowed('review') ? `<a class="btn btn--ghost btn--sm" href="review.html">${SN.icon('file')}进入审核队列</a>` : ''}<button class="btn btn--sm" data-export>${SN.icon('download')}导出周报</button>`)}
       <div class="kpi-grid">
         ${kpi('待审核', admin.metrics.pending, `<b>${admin.metrics.pendingDelta}</b> 较昨日`, 'file')}
         ${kpi('今日投稿', admin.metrics.today, `<b>${admin.metrics.todayDelta}</b> 较上周同期`, 'upload')}
@@ -119,12 +155,13 @@
   }
 
   function renderReview() {
+    const canWrite = hasAdminPermission('review.write');
     const q = admin.queue[selectedQueue];
     if (!q) {
       return `${pageHead(`<button class="btn btn--ghost btn--sm" data-refresh>${SN.icon('refresh')}刷新</button>`)}
         <section class="a-card"><div class="a-card__body"><div class="empty"><b>当前没有待审核文章</b><span>新的投稿会出现在这里。</span></div></div></section>`;
     }
-    return `${pageHead(`<button class="btn btn--ghost btn--sm" data-refresh>${SN.icon('refresh')}刷新</button><button class="btn btn--sm" data-bulk>${SN.icon('check')}批量通过</button>`)}
+    return `${pageHead(`<button class="btn btn--ghost btn--sm" data-refresh>${SN.icon('refresh')}刷新</button>${canWrite ? `<button class="btn btn--sm" data-bulk>${SN.icon('check')}批量通过</button>` : ''}`)}
       <div class="review-layout">
         <section class="a-card">
           <div class="a-tabs"><button class="a-tab is-active">待初审 <span class="n">12</span></button><button class="a-tab">待终审 <span class="n">6</span></button><button class="a-tab">已通过 <span class="n">24</span></button></div>
@@ -145,8 +182,8 @@
             <dl class="data-list"><div class="data-row"><dt>投稿分区</dt><dd>${q.zone} 区 · ${SN.zone(q.zone).name}</dd></div><div class="data-row"><dt>身份类别</dt><dd>${q.kind} · 符合分区要求</dd></div><div class="data-row"><dt>原创声明</dt><dd>原创 · 引用 2 篇</dd></div><div class="data-row"><dt>文件</dt><dd>原稿.pdf · 2.4 MB</dd></div></dl>
             <dl class="data-list"><div class="data-row"><dt>自动检查</dt><dd><span class="status status--ok">查重 3%</span></dd></div><div class="data-row"><dt>格式</dt><dd>标题 / 摘要 / 关键词完整</dd></div><div class="data-row"><dt>敏感内容</dt><dd><span class="status status--ok">未发现</span></dd></div></dl>
           </div>
-          <div style="padding:0 24px 14px"><textarea class="textarea" id="review-note" placeholder="审核意见（会通过站内信发送给作者；打回时必填）" style="min-height:64px;font-size:11px"></textarea></div>
-          <div class="review-doc__foot"><button class="btn btn--ghost btn--sm" data-review-action="reject">拒绝</button><button class="btn btn--ghost btn--sm" data-review-action="return">退回修改</button>${q.zone === 'A' ? '<button class="btn btn--ghost btn--sm" data-review-action="down">降区至 B</button>' : ''}<span class="grow"></span><button class="btn btn--sm" data-review-action="pass">通过并发布</button></div>
+          ${canWrite ? `<div style="padding:0 24px 14px"><textarea class="textarea" id="review-note" placeholder="审核意见（会通过站内信发送给作者；打回时必填）" style="min-height:64px;font-size:11px"></textarea></div>
+          <div class="review-doc__foot"><button class="btn btn--ghost btn--sm" data-review-action="reject">拒绝</button><button class="btn btn--ghost btn--sm" data-review-action="return">退回修改</button>${q.zone === 'A' ? '<button class="btn btn--ghost btn--sm" data-review-action="down">降区至 B</button>' : ''}<span class="grow"></span><button class="btn btn--sm" data-review-action="pass">通过并发布</button></div>` : '<div class="review-doc__foot"><span class="small muted">当前角色仅有查看审核队列的权限。</span></div>'}
         </section>
       </div>`;
   }
@@ -167,7 +204,7 @@
 
   function renderUsers() {
     const rows = admin.usersAdmin;
-    return `${pageHead(`<button class="btn btn--ghost btn--sm" data-export>${SN.icon('download')}导出</button><button class="btn btn--sm" data-invite>${SN.icon('plus')}邀请管理员</button>`)}
+    return `${pageHead(`<button class="btn btn--ghost btn--sm" data-export>${SN.icon('download')}导出</button>${adminIsSuper() ? `<button class="btn btn--sm" data-invite>${SN.icon('plus')}邀请管理员</button>` : ''}`)}
       <div class="kpi-grid" style="grid-template-columns:repeat(4,1fr);margin-bottom:12px">
         ${kpi('注册用户', '12,846', '<b>+8.6%</b> 本月', 'users')}
         ${kpi('作者', '2,317', '<b>+4.2%</b> 本月', 'edit')}
@@ -204,6 +241,7 @@
 
   function renderJournals() {
     const server = !!SN.adminServerMode;
+    const canWrite = hasAdminPermission('journal.write');
     const all = server ? (admin.journals || []) : (d.journals || []);
     const currentCall = server ? admin.currentCall : d.currentCall;
     const submissions = server ? (admin.journalSubmissions || []) : [];
@@ -216,14 +254,14 @@
       return `<span class="${cls}">${SN.esc(label)}</span>`;
     };
     const currentSubs = submissions.filter((s) => !currentCall || s.journalId === currentCall.id);
-    const submissionsHtml = currentSubs.length ? `<div class="a-table table-wrap"><table class="table"><thead><tr><th>稿件</th><th>作者</th><th>状态</th><th>应征时间</th><th class="actions">操作</th></tr></thead><tbody>${currentSubs.map((s) => `<tr><td><span class="strong">${SN.esc(s.title)}</span><span class="sub">${SN.esc(s.articleNo || '')} · ${SN.esc(s.zone || '')} 区${s.note ? ' · ' + SN.esc(s.note) : ''}</span></td><td>${SN.esc(s.author)}</td><td>${s.articleStatus === 'published' ? '<span class="badge badge--pine">文章已过审</span>' : '<span class="badge badge--ink">文章待审核</span>'} <span class="status">${SN.esc(s.statusLabel || s.status)}</span></td><td class="mono" style="font-size:9px;color:var(--ink-4)">${SN.esc(String(s.createdAt || '').slice(0, 10))}</td><td class="actions">${['pending','submitted'].includes(s.status) ? `${s.articleStatus === 'published' ? `<button class="btn btn--sm" type="button" data-submission-review="accept" data-submission-id="${SN.esc(s.id)}">收录</button>` : ''}<button class="btn btn--quiet btn--sm" type="button" data-submission-review="reject" data-submission-id="${SN.esc(s.id)}">不收录</button>` : '<span class="tiny muted">已处理</span>'}</td></tr>`).join('')}</tbody></table></div>` : SN.empty('当前没有应征记录', '作者在文章中勾选应征，或文章通过常规审核后，会出现在这里。');
-    return `${pageHead(`<button class="btn btn--ghost btn--sm" data-export>${SN.icon('download')}导出目录</button><button class="btn btn--sm" data-new-issue>${SN.icon('plus')}新建期目</button>`)}
+    const submissionsHtml = currentSubs.length ? `<div class="a-table table-wrap"><table class="table"><thead><tr><th>稿件</th><th>作者</th><th>状态</th><th>应征时间</th><th class="actions">操作</th></tr></thead><tbody>${currentSubs.map((s) => `<tr><td><span class="strong">${SN.esc(s.title)}</span><span class="sub">${SN.esc(s.articleNo || '')} · ${SN.esc(s.zone || '')} 区${s.note ? ' · ' + SN.esc(s.note) : ''}</span></td><td>${SN.esc(s.author)}</td><td>${s.articleStatus === 'published' ? '<span class="badge badge--pine">文章已过审</span>' : '<span class="badge badge--ink">文章待审核</span>'} <span class="status">${SN.esc(s.statusLabel || s.status)}</span></td><td class="mono" style="font-size:9px;color:var(--ink-4)">${SN.esc(String(s.createdAt || '').slice(0, 10))}</td><td class="actions">${['pending','submitted'].includes(s.status) ? (canWrite ? `${s.articleStatus === 'published' ? `<button class="btn btn--sm" type="button" data-submission-review="accept" data-submission-id="${SN.esc(s.id)}">收录</button>` : ''}<button class="btn btn--quiet btn--sm" type="button" data-submission-review="reject" data-submission-id="${SN.esc(s.id)}">不收录</button>` : '<span class="tiny muted">只读</span>') : '<span class="tiny muted">已处理</span>'}</td></tr>`).join('')}</tbody></table></div>` : SN.empty('当前没有应征记录', '作者在文章中勾选应征，或文章通过常规审核后，会出现在这里。');
+    return `${pageHead(`<button class="btn btn--ghost btn--sm" data-export>${SN.icon('download')}导出目录</button>${canWrite ? `<button class="btn btn--sm" data-new-issue>${SN.icon('plus')}新建期目</button>` : '<span class="small muted">当前角色为只读</span>'}`)}
       <div class="dash-grid" style="grid-template-columns:1.3fr .7fr">
         ${currentCall ? card('当前征稿', `${SN.esc(currentCall.season)} · ${SN.esc(currentCall.theme)}`, `<div class="row-between"><div><h3 style="font-size:22px;margin-bottom:6px">${SN.esc(currentCall.theme)}</h3><p class="small muted" style="max-width:52ch;line-height:1.8">${SN.esc(currentCall.intro)}</p><div class="row" style="margin-top:12px">${statusBadge({ status: 'cfp' })}<span class="tiny muted">截止 ${SN.esc(currentCall.deadline || '待定')}</span><span class="tiny muted">${currentCall.daysLeft != null ? '剩余 ' + currentCall.daysLeft + ' 天' : '征稿中'}</span></div></div><div style="text-align:right"><div class="kpi__num" style="font-size:38px">${currentCall.submitted}</div><div class="tiny muted">篇应征</div></div></div>`, '', false) : card('当前征稿', '没有征稿中的期目', `<p class="small muted" style="line-height:1.85">当前没有征稿中的季刊。可以新建一个编校中的期目，或把某个期目调整为“征稿中”。</p>`, '', false)}
         ${latest ? card('本期收录', `${SN.esc(latest.season)} · ${SN.esc(latest.theme)}`, `<div class="row" style="gap:14px"><div style="width:108px;flex:none">${SN.cover(latest)}</div><div>${statusBadge(latest)}<p class="small muted" style="margin-top:8px;line-height:1.8">${latest.articles.length} 篇文章 · ${latest.pages} 页 · 编辑 ${SN.esc(latest.editor || '编辑部')}</p><a class="text-link" href="../journal.html?id=${latest.id}" style="margin-top:8px">查看前台 ${SN.icon('arrow')}</a></div></div>`, '', false) : card('本期收录', '尚无已发布季刊', `<p class="small muted" style="line-height:1.85">还没有已发布的季刊，新期目会先出现在下方列表中。</p>`, '', false)}
       </div>
       <div style="height:12px"></div>
-      ${card('全部期目', '按出刊时间倒序', all.length ? `<div class="admin-issue-grid">${all.map((j) => `<div class="admin-issue-card"><div style="width:92px;flex:none">${SN.cover(j)}</div><div><div class="row" style="gap:6px;margin-bottom:5px">${statusBadge(j)}<span class="tiny muted">${SN.date(j.date)}</span></div><h3 style="font-size:15px;margin-bottom:4px">${SN.esc(j.season)}</h3><p class="tiny muted" style="line-height:1.6">${SN.esc(j.theme)} · ${j.articles.length} 篇 · ${j.pages || 0} 页${j.status === 'cfp' ? ' · 应征 ' + j.submissionTotal : ''}</p><div class="row" style="margin-top:10px"><button class="btn btn--quiet btn--sm" type="button" data-issue-edit="${SN.esc(j.id)}">编辑</button><button class="btn btn--quiet btn--sm" type="button" data-issue-toc="${SN.esc(j.id)}">目录</button>${j.status === 'published' || !j.status ? `<a class="btn btn--quiet btn--sm" href="../journal.html?id=${j.id}">预览</a>` : ''}</div></div></div>`).join('')}</div>` : SN.empty('还没有季刊', '点击右上角新建一个期目。'), '', true)}
+      ${card('全部期目', '按出刊时间倒序', all.length ? `<div class="admin-issue-grid">${all.map((j) => `<div class="admin-issue-card"><div style="width:92px;flex:none">${SN.cover(j)}</div><div><div class="row" style="gap:6px;margin-bottom:5px">${statusBadge(j)}<span class="tiny muted">${SN.date(j.date)}</span></div><h3 style="font-size:15px;margin-bottom:4px">${SN.esc(j.season)}</h3><p class="tiny muted" style="line-height:1.6">${SN.esc(j.theme)} · ${j.articles.length} 篇 · ${j.pages || 0} 页${j.status === 'cfp' ? ' · 应征 ' + j.submissionTotal : ''}</p><div class="row" style="margin-top:10px">${canWrite ? `<button class="btn btn--quiet btn--sm" type="button" data-issue-edit="${SN.esc(j.id)}">编辑</button><button class="btn btn--quiet btn--sm" type="button" data-issue-toc="${SN.esc(j.id)}">目录</button>` : ''}${j.status === 'published' || !j.status ? `<a class="btn btn--quiet btn--sm" href="../journal.html?id=${j.id}">预览</a>` : ''}</div></div></div>`).join('')}</div>` : SN.empty('还没有季刊', '点击右上角新建一个期目。'), '', true)}
       <div style="height:12px"></div>
       ${card('应征稿件', currentCall ? `${SN.esc(currentCall.season)} · ${SN.esc(currentCall.theme)}` : '全部期目应征记录', submissionsHtml, '', true)}`;
   }
@@ -278,10 +316,13 @@
   }
 
   function renderRoles() {
-    const isSuper = SN.adminUser && SN.adminUser.role === '超级管理员';
+    const isSuper = adminIsSuper();
+    const catalog = Array.isArray(admin.permissionCatalog) ? admin.permissionCatalog : [];
+    const roleList = (admin.roles || []).filter((r) => r.id !== 'role_system');
+    const canEdit = !!SN.adminServerMode && isSuper && catalog.length > 0;
     const q = adminSearch.trim().toLowerCase();
     const list = admin.admins.filter((a) => !q || a.name.toLowerCase().includes(q) || a.id.toLowerCase().includes(q));
-    const perms = [
+    const fallbackPerms = [
       ['审核文章', true, true, false, false, false, false],
       ['终审 / 发布', true, true, false, false, false, false],
       ['下架 / 恢复文章', true, true, false, false, false, false],
@@ -293,16 +334,26 @@
       ['发送公告', true, true, false, false, false, false],
       ['查看审计日志', true, false, true, false, true, false]
     ];
-    return `${pageHead(isSuper ? `<button class="btn btn--sm" type="button" data-adjust-admin>${SN.icon('edit')}人员调整</button>` : '<span class="small muted">仅超级管理员可调整管理员</span>')}
+    const roleCards = roleList.map((r) => {
+      const permLabel = (r.permissions || []).includes('*') ? '全部权限' : (SN.adminServerMode ? `${(r.permissions || []).length} 项权限` : '权限见下方矩阵');
+      return `<div class="a-card role-card"><div class="row-between"><h3>${SN.esc(r.name)}</h3><span class="badge badge--${r.color === 'accent' ? 'gold' : r.color === 'pine' ? 'pine' : 'ink'}">${r.members} 人</span></div><p class="role-desc">${SN.esc(r.desc)}</p><div class="role-meta"><span>${r.members} 位成员</span><span>${permLabel}</span></div></div>`;
+    }).join('');
+    const matrix = (SN.adminServerMode && catalog.length)
+      ? `<div class="table-wrap"><table class="table"><thead><tr><th>权限</th>${roleList.map((r) => `<th style="text-align:center">${SN.esc(r.name)}${r.id === 'role_super' ? '<div class="tiny muted">固定全部</div>' : ''}</th>`).join('')}</tr></thead><tbody>${catalog.map((p) => `<tr><td><span class="strong">${SN.esc(p.label)}</span><div class="tiny muted" style="margin-top:2px">${SN.esc(p.group)} · ${SN.esc(p.key)}</div></td>${roleList.map((r) => {
+        if (r.id === 'role_super') return '<td style="text-align:center"><span class="status status--ok">全部</span></td>';
+        const checked = (r.permissions || []).includes(p.key);
+        return `<td style="text-align:center"><input type="checkbox" data-role-perm-role="${SN.esc(r.id)}" data-role-perm-key="${SN.esc(p.key)}" ${checked ? 'checked' : ''} ${canEdit ? '' : 'disabled'} aria-label="${SN.esc(r.name)} · ${SN.esc(p.label)}"></td>`;
+      }).join('')}</tr>`).join('')}</tbody></table></div>${canEdit ? '<p class="small muted" style="margin-top:10px">修改勾选后点击右上角的“保存权限”。保存会立即影响使用该角色的管理员。规则配置、管理员管理与超级管理员权限不在此矩阵中。</p>' : ''}`
+      : `<div class="table-wrap"><table class="table"><thead><tr><th>权限</th>${admin.roles.slice(0, 5).map((r) => `<th style="text-align:center">${SN.esc(r.name)}</th>`).join('')}</tr></thead><tbody>${fallbackPerms.map((p) => `<tr><td class="strong">${p[0]}</td>${p.slice(1, 6).map((v) => `<td style="text-align:center">${v ? '<span class="status status--ok">启用</span>' : '<span class="tiny dim">—</span>'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+    return `${pageHead(isSuper ? `<button class="btn btn--sm" type="button" data-adjust-admin>${SN.icon('edit')}人员调整</button>${canEdit ? `<button class="btn" type="button" data-save-role-permissions>保存权限</button>` : ''}` : '<span class="small muted">仅超级管理员可调整管理员</span>')}
       <section class="a-card" style="margin-bottom:12px">
         <div class="a-card__head"><div><h2>管理员列表</h2><p>包含“系统”审核模块 · 可按名称与 ID 检索 · 点击详情查看审计日志与登录记录</p></div><div class="actions"><label class="a-search">${SN.icon('search')}<input id="admin-search" value="${SN.esc(adminSearch)}" placeholder="搜索管理员名称或 ID…"></label></div></div>
         <div class="a-table table-wrap"><table class="table"><thead><tr><th>管理员</th><th>ID</th><th>等级 / 角色</th><th>状态</th><th>最近登录</th><th class="actions">操作</th></tr></thead><tbody>${list.length ? list.map((a) => `<tr data-admin-row><td><div class="row" style="gap:8px">${a.special ? '<span class="avatar c1">系</span>' : SN.avatar(a.name, 'c1', 'sm')}<span class="strong">${SN.esc(a.name)}</span>${a.special ? '<span class="badge badge--ink">系统模块</span>' : ''}</div></td><td class="mono" style="font-size:9px">${SN.esc(a.id)}</td><td>${a.special ? '自动审核 / 评分判定' : `Lv.${a.level} · ${SN.esc(a.role)}`}</td><td>${a.status === '正常' || a.status === '运行中' ? `<span class="status status--ok">${SN.esc(a.status)}</span>` : `<span class="status status--warn">${SN.esc(a.status)}</span>`}</td><td class="mono" style="font-size:9px;color:var(--ink-4)">${SN.esc(a.lastLogin || '—')}</td><td class="actions"><a class="btn btn--quiet btn--sm" href="detail.html?id=${encodeURIComponent(a.id)}">详情</a>${!a.special && isSuper ? `<button class="btn btn--quiet btn--sm" type="button" data-adjust-id="${SN.esc(a.id)}">调整</button>${a.id !== (SN.adminUser && SN.adminUser.id) ? `<button class="btn btn--quiet btn--sm" type="button" data-admin-status-toggle="${SN.esc(a.id)}" data-admin-status="${a.status === '正常' ? 'disabled' : 'active'}">${a.status === '正常' ? '停用' : '启用'}</button>` : ''}` : ''}</td></tr>`).join('') : `<tr><td colspan="6"><span class="tiny muted">没有匹配的管理员。</span></td></tr>`}</tbody></table></div>
       </section>
-      <div class="role-grid">${admin.roles.map((r) => `<div class="a-card role-card"><div class="row-between"><h3>${SN.esc(r.name)}</h3><span class="badge badge--${r.color === 'accent' ? 'gold' : r.color === 'pine' ? 'pine' : 'ink'}">${r.members} 人</span></div><p class="role-desc">${SN.esc(r.desc)}</p><div class="role-meta"><span>${r.members} 位成员</span><span>权限见下方矩阵</span></div></div>`).join('')}</div>
+      <div class="role-grid">${roleCards}</div>
       <div style="height:12px"></div>
-      ${card('权限矩阵', '勾选表示该角色默认拥有此权限', `<div class="table-wrap"><table class="table"><thead><tr><th>权限</th>${admin.roles.slice(0, 5).map((r) => `<th style="text-align:center">${SN.esc(r.name)}</th>`).join('')}</tr></thead><tbody>${perms.map((p) => `<tr><td class="strong">${p[0]}</td>${p.slice(1, 6).map((v) => `<td style="text-align:center">${v ? '<span class="status status--ok">启用</span>' : '<span class="tiny dim">—</span>'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`, '', true)}`;
+      ${card('权限矩阵', canEdit ? '勾选表示该角色拥有此权限，点击右上角保存' : '只读视图', matrix, '', true)}`;
   }
-
   function renderAdminDetail() {
     const id = new URLSearchParams(location.search).get('id') || 'u10086';
     const a = admin.admins.find((x) => x.id === id);
@@ -337,7 +388,12 @@
   };
 
   function renderPage() {
-    document.getElementById('admin-content').innerHTML = renderers[current]();
+    const content = document.getElementById('admin-content');
+    if (!pageAllowed(current)) {
+      content.innerHTML = `${pageHead('')}<div class="a-card"><div class="a-card__body">${SN.empty('当前管理员没有访问此模块的权限', '当前角色未被授予该模块的访问权限，请联系超级管理员调整角色权限。')}</div></div>`;
+      return;
+    }
+    content.innerHTML = renderers[current]();
     bindPage();
   }
 
@@ -440,6 +496,32 @@
     });
     SN.qsa('[data-adjust-admin]').forEach((b) => b.addEventListener('click', () => openPersonnelAdjust(null)));
     SN.qsa('[data-adjust-id]').forEach((b) => b.addEventListener('click', () => openPersonnelAdjust(b.dataset.adjustId)));
+    const saveRolePerms = SN.qs('[data-save-role-permissions]');
+    if (saveRolePerms) saveRolePerms.addEventListener('click', async () => {
+      if (!SN.adminServerMode) { SN.toast('角色权限保存需要连接后台服务'); return; }
+      const updates = [];
+      (admin.roles || []).forEach((role) => {
+        if (role.id === 'role_super' || role.id === 'role_system') return;
+        const boxes = SN.qsa('[data-role-perm-role]').filter((b) => b.dataset.rolePermRole === role.id);
+        const next = boxes.filter((b) => b.checked).map((b) => b.dataset.rolePermKey);
+        const before = (role.permissions || []).slice().sort();
+        if (next.slice().sort().join(',') !== before.join(',')) updates.push({ role, permissions: next });
+      });
+      if (!updates.length) { SN.toast('没有需要保存的权限变更'); return; }
+      saveRolePerms.disabled = true;
+      try {
+        for (const item of updates) {
+          await SN.adminApi.patch('/api/admin/roles/' + encodeURIComponent(item.role.id), { permissions: item.permissions });
+        }
+        await refreshAdminData();
+        SN.toast(`已保存 ${updates.length} 个角色的权限`);
+        renderPage();
+      } catch (error) {
+        try { await refreshAdminData(); } catch (ignored) { /* keep original error */ }
+        SN.toast(error.message || '权限保存失败');
+        renderPage();
+      }
+    });
     SN.qsa('[data-save-formula]').forEach((b) => b.addEventListener('click', saveScoringCfg));
     SN.qsa('[data-reset-formula]').forEach((b) => b.addEventListener('click', () => {
       if (SN.adminServerMode) {

@@ -8,6 +8,22 @@ const { buildSnapshot, currentRule, qualityFor, fmtDate, fmtDateTime, relativeTi
 const { adminJson } = require('./auth');
 const moderation = require('../moderation');
 
+const ADMIN_PERMISSION_CATALOG = [
+  { key: 'review.read', label: '查看审核队列', group: '审核' },
+  { key: 'review.write', label: '审核文章', group: '审核' },
+  { key: 'content.read', label: '查看文章管理', group: '内容' },
+  { key: 'content.write', label: '管理文章内容', group: '内容' },
+  { key: 'community.read', label: '查看举报与申诉', group: '社区' },
+  { key: 'community.write', label: '处理举报、申诉与用户处置', group: '社区' },
+  { key: 'journal.read', label: '查看季刊管理', group: '季刊' },
+  { key: 'journal.write', label: '管理季刊与应征稿件', group: '季刊' },
+  { key: 'notifications.write', label: '发布公告与消息', group: '消息' },
+  { key: 'users.read', label: '查看用户与身份', group: '用户' },
+  { key: 'stats.read', label: '查看统计数据', group: '只读' },
+  { key: 'audit.read', label: '查看审计日志', group: '只读' },
+  { key: 'scoring.read', label: '查看评分规则', group: '只读' }
+];
+
 function requireSuper(admin) {
   if (admin.role_id !== 'role_super') throw new AppError(403, 'forbidden', '仅超级管理员可以执行此操作');
 }
@@ -310,10 +326,33 @@ function adminBootstrap(admin) {
       dateAdded: a.created_at
     };
   });
+  const permissionKeys = adminPermissions(admin);
+  const isSuperAdmin = admin.role_id === 'role_super' || permissionKeys.includes('*');
+  const can = (...keys) => isSuperAdmin || keys.some((key) => permissionKeys.includes(key));
+  const canReview = can('review.read', 'review.write');
+  const canContent = can('content.read', 'content.write');
+  const canCommunity = can('community.read', 'community.write');
+  const canJournal = can('journal.read', 'journal.write');
+  const canUsers = can('users.read');
+  const canScoring = can('scoring.read');
+  const canMessages = can('notifications.write');
+  const canAudit = can('audit.read');
+  const journalData = adminJournalData();
   return {
-    articles: allArticles,
-    ...adminJournalData(),
-    admins, roles, loginRecords, queue, reports, appeals, usersAdmin: users, audit, messages, sanctions, scoring,
+    articles: canContent ? allArticles : [],
+    ...(canJournal ? journalData : { journals: [], currentCall: null, journalSubmissions: [] }),
+    admins: isSuperAdmin ? admins : [],
+    roles: isSuperAdmin ? roles : [],
+    loginRecords: isSuperAdmin ? loginRecords : [],
+    queue: canReview ? queue : [],
+    reports: canCommunity ? reports : [],
+    appeals: canCommunity ? appeals : [],
+    usersAdmin: canUsers ? users : [],
+    audit: canAudit ? audit : [],
+    messages: canMessages ? messages : [],
+    sanctions: canCommunity ? sanctions : [],
+    scoring: canScoring ? scoring : { current: null, history: [] },
+    permissionCatalog: ADMIN_PERMISSION_CATALOG,
     metrics: { pending: pendingCount, today: todayCount, reports: openReports, active: activeUsers, pendingDelta: '—', todayDelta: '—', reportsDelta: '—', activeDelta: '—' },
     systemInfo: {
       uptime: '—', version: 'v4-api', status: '运行正常',
@@ -656,6 +695,26 @@ function register(router) {
         { status: target.status }, { status }, null, ctx.req);
     });
     return sendJson(ctx.res, 200, { ok: true, adminId: target.id, status });
+  });
+
+  router.add('PATCH', '/api/admin/roles/:id', async (ctx) => {
+    const admin = requireAdmin(ctx.req);
+    requireSuper(admin);
+    const role = db.prepare('SELECT * FROM admin_roles WHERE id=?').get(ctx.params.id);
+    if (!role) throw new AppError(404, 'role_not_found', '角色不存在');
+    if (role.id === 'role_super' || role.id === 'role_system') {
+      throw new AppError(422, 'role_locked', '超级管理员与系统模块的角色权限不可修改');
+    }
+    const body = await readJsonBody(ctx.req);
+    if (!Array.isArray(body.permissions)) throw new AppError(422, 'validation_error', '权限列表格式不正确');
+    const allowed = new Map(ADMIN_PERMISSION_CATALOG.map((p) => [p.key, p]));
+    const keys = Array.from(new Set(body.permissions.filter((p) => typeof p === 'string')));
+    if (keys.some((key) => !allowed.has(key))) throw new AppError(422, 'invalid_permission', '包含未知权限');
+    const nextPermissions = ADMIN_PERMISSION_CATALOG.map((p) => p.key).filter((key) => keys.includes(key));
+    db.prepare('UPDATE admin_roles SET permissions_json=? WHERE id=?').run(JSON.stringify(nextPermissions), role.id);
+    addAudit(admin, '更新角色权限', 'admin_role', role.id, role.name,
+      { permissions: parseJson(role.permissions_json, []) }, { permissions: nextPermissions }, null, ctx.req);
+    return sendJson(ctx.res, 200, { ok: true, roleId: role.id, permissions: nextPermissions });
   });
 
   router.add('POST', '/api/admin/announcements', async (ctx) => {

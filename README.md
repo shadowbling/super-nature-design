@@ -2,12 +2,13 @@
 
 虚构设定文献库。第三版按照 2026-12-13 新版设计稿重做，前台 20 页 + 管理后台 11 页 + 评审索引，共 32 个页面。
 
-## 在线评审
+## 在线访问
 
-**主地址（GitHub Pages，稳定）：** https://shadowbling.github.io/super-nature-design/review.html
+**正式站点：** https://www.supernaturelib.com/
 
-- 首页：https://shadowbling.github.io/super-nature-design/
-- 管理后台：https://shadowbling.github.io/super-nature-design/admin/ （独立登录入口）
+- 首页：https://www.supernaturelib.com/
+- 评审索引：https://www.supernaturelib.com/review.html
+- 管理后台：https://www.supernaturelib.com/admin/ （独立登录入口）
 - 阅读页三种状态：
   - 默认：未登录时显示访客预览，登录后显示完整读者视图
   - 访客（强制）：`/article.html?id=a1&guest=1`
@@ -17,11 +18,21 @@
 
 后台演示账号：`u10086 / 123456`（超级管理员）；其余管理员账号密码同为 `123456`。后台每次新会话访问 `/admin/` 都需要登录，登录会写记录。
 
-GitHub 仓库（公开静态镜像）：https://github.com/shadowbling/super-nature-design
+**GitHub Pages 镜像：** https://shadowbling.github.io/super-nature-design/review.html
 
-**临时备用地址：** 已停用（localhost.run 隧道已回收）。
+GitHub 仓库：https://github.com/shadowbling/super-nature-design
 
-> 主地址由 GitHub Pages 提供，只要仓库和 Pages 不关闭就长期有效。若主地址暂时打不开，可按文末“本地运行”启动，或等待 GitHub Pages 恢复；不再依赖本机隧道。
+
+> 正式站点部署在腾讯云轻量应用服务器，域名 `www.supernaturelib.com`（根域名 301 到 www），HTTPS 使用 Let's Encrypt 免费证书；GitHub Pages 作为镜像保留。
+
+## 生产部署
+
+- 项目目录：`/www/wwwroot/supernaturelib`（独立站点，只放网站文件，不混入工具、截图或旧项目）。
+- Web 服务：Nginx 静态站点，配置文件 `/www/server/panel/vhost/nginx/supernaturelib.conf`；没有新建常驻 Node 进程，不占用 3000/3001 端口。
+- 域名解析：`supernaturelib.com` 与 `www.supernaturelib.com` 的 A 记录指向服务器公网 IP；根域名统一跳转到 www。
+- HTTPS：Let's Encrypt 证书，路径 `/etc/letsencrypt/live/www.supernaturelib.com/`，同时覆盖根域名与 www。
+- 自动续期：`/etc/cron.d/supernaturelib-certbot` 每天 03:15 执行 `certbot renew`；续期部署钩子 `/etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh` 会重载 Nginx。
+- 站点访问验证：首页、`/admin/`、`/review.html` 均通过公网 HTTPS 验证；`/admin/` 仍走后台登录门。
 
 ## 页面清单
 

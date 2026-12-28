@@ -1,4 +1,4 @@
-﻿(function () {
+(function () {
   const SN = window.SN;
   const d = SN.data;
   const params = new URLSearchParams(location.search);
@@ -8,6 +8,9 @@
   let user = SN.person(targetId) || d.users[targetId] || d.users[meId] || d.users.u10086;
   let accessFollowing = null;
   let accessBlocked = null;
+  let favoriteArticles = [];
+  let favoritesAccess = isSelf ? 'loading' : 'private';
+  let favoritesError = '';
 
   const themes = ['forest', 'vermilion', 'indigo', 'gold', 'violet'];
   const patterns = ['grid', 'ridge', 'stars'];
@@ -60,6 +63,18 @@
         renderAccessError(error);
         return;
       }
+      try {
+        const fav = await SN.api.get('/api/users/' + encodeURIComponent(targetId) + '/favorites');
+        favoriteArticles = fav.articles || [];
+        favoritesAccess = 'public';
+      } catch (error) {
+        favoriteArticles = [];
+        favoritesAccess = error && error.code === 'private_favorites' ? 'private' : 'error';
+        favoritesError = (error && error.message) || '请稍后重试。';
+      }
+    } else {
+      favoriteArticles = isSelf && SN.store ? SN.store.getFavorites().map((id) => SN.article(id)).filter(Boolean) : [];
+      favoritesAccess = isSelf ? 'public' : 'private';
     }
     render();
   };
@@ -136,7 +151,7 @@
               <button class="tab ${tab === 'articles' ? 'is-active' : ''}" data-tab="articles">文章 <span class="tiny dim">${works.length}</span></button>
               <button class="tab ${tab === 'identities' ? 'is-active' : ''}" data-tab="identities">身份 <span class="tiny dim">${ids.length}</span></button>
               <button class="tab ${tab === 'about' ? 'is-active' : ''}" data-tab="about">关于</button>
-              ${isSelf ? `<button class="tab ${tab === 'saved' ? 'is-active' : ''}" data-tab="saved">收藏</button>` : ''}
+              ${isSelf || favoritesAccess === 'public' ? `<button class="tab ${tab === 'saved' ? 'is-active' : ''}" data-tab="saved">收藏 <span class="tiny dim">${favoriteArticles.length}</span></button>` : ''}
             </div>
             <div id="profile-body" style="margin-top:8px">${body(works, ids)}</div>
           </div>
@@ -188,7 +203,9 @@
       return `<div class="panel" style="margin-top:12px"><h3 style="font-size:17px;margin-bottom:10px">关于 ${SN.esc(user.name)}</h3><p class="small" style="line-height:1.9;color:var(--ink-2)">${SN.esc(user.bio)}</p><dl class="data-list" style="margin-top:16px"><div class="data-row"><dt>加入时间</dt><dd>${user.joined || '2024-03-18'}</dd></div><div class="data-row"><dt>主要分区</dt><dd>${isSelf ? 'A 区 · 严肃文献 / C 区 · 设定分享' : 'B 区 · 指点江山 / C 区 · 设定分享'}</dd></div><div class="data-row"><dt>身份类型</dt><dd>${isSelf ? '本尊 + ' + virtuals + ' 个虚拟身份' : (user.role || '作者')}</dd></div><div class="data-row"><dt>季刊收录</dt><dd>${isSelf ? '3 次' : '—'}</dd></div></dl></div>`;
     }
     if (tab === 'saved') {
-      return `<div class="article-list" style="margin-top:12px">${d.articles.slice(4, 8).map((a, i) => SN.articleRow(a, i + 1)).join('')}</div>`;
+      if (favoritesAccess === 'error') return `<div class="article-list" style="margin-top:12px">${SN.empty('收藏夹暂时无法读取', SN.esc(favoritesError || '请稍后重试。'))}</div>`;
+      if (favoritesAccess === 'private') return `<div class="article-list" style="margin-top:12px">${SN.empty('收藏夹未公开', '该用户没有公开收藏夹。')}</div>`;
+      return `<div class="article-list" style="margin-top:12px">${favoriteArticles.length ? favoriteArticles.map((a, i) => SN.articleRow(a, i + 1)).join('') : SN.empty('还没有收藏文章', '在文章阅读页点击“收藏”，文章会出现在这里。')}</div>`;
     }
     return `<div class="article-list" style="margin-top:12px">${works.slice(0, 6).map((a, i) => SN.articleRow(a, i + 1)).join('') || SN.empty('还没有发表文章', '通过审核的文章会显示在这里。')}</div>`;
   }

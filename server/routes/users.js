@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 
 const crypto = require('node:crypto');
 const { db, nowIso, randomId } = require('../db');
@@ -27,7 +27,7 @@ function ownIdentity(userId, identityId) {
   if (row.owner_id !== userId) throw new AppError(403, 'forbidden', '不能操作其他用户的身份');
   return row;
 }
-function assertProfileListAccess(targetId, viewer) {
+function assertProfileAccess(targetId, viewer) {
   const snap = buildSnapshot(viewer);
   const target = snap.users[targetId];
   if (!target) throw new AppError(404, 'user_not_found', '用户不存在');
@@ -218,9 +218,20 @@ function register(router) {
     return sendJson(ctx.res, 200, { identity, owner: snap.users[identity.owner] || null, articles });
   });
 
+  router.add('GET', '/api/users/:id/favorites', async (ctx) => {
+    const viewer = currentUser(ctx.req);
+    const { snap, privacy, self } = assertProfileAccess(ctx.params.id, viewer);
+    if (!self && privacy.show_favorites === false) {
+      throw new AppError(403, 'private_favorites', '该用户没有公开收藏夹');
+    }
+    const rows = db.prepare('SELECT article_id FROM favorites WHERE user_id=? ORDER BY created_at DESC').all(ctx.params.id);
+    const articles = rows.map((r) => snap.articles.find((a) => a.id === r.article_id)).filter(Boolean);
+    return sendJson(ctx.res, 200, { articles, count: articles.length });
+  });
+
   router.add('GET', '/api/users/:id/followers', async (ctx) => {
     const viewer = currentUser(ctx.req);
-    const { snap } = assertProfileListAccess(ctx.params.id, viewer);
+    const { snap } = assertProfileAccess(ctx.params.id, viewer);
     const rows = db.prepare('SELECT follower_id, created_at FROM follows WHERE followee_id=? ORDER BY created_at DESC').all(ctx.params.id);
     return sendJson(ctx.res, 200, {
       users: rows.map((r) => snap.users[r.follower_id]).filter(Boolean),
@@ -230,7 +241,7 @@ function register(router) {
 
   router.add('GET', '/api/users/:id/following', async (ctx) => {
     const viewer = currentUser(ctx.req);
-    const { snap, privacy, self } = assertProfileListAccess(ctx.params.id, viewer);
+    const { snap, privacy, self } = assertProfileAccess(ctx.params.id, viewer);
     if (!self && privacy.show_following === false) {
       throw new AppError(403, 'private_following', '该用户没有公开关注列表');
     }

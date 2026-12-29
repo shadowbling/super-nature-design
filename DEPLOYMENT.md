@@ -29,6 +29,7 @@ Nginx 的 `supernaturelib-api.inc` 被 include 到：
 
 - 管理员账号：`u10086`（超级管理员），其余 seed 管理员账号也可用同一初始管理员密码。
 - 首次建库时通过环境变量 `SN_SEED_ADMIN_PASSWORD` 写入，生产值保存在 `/root/supernature-admin-password.txt`（600 权限，仅 root 可读），不在 Git 仓库中。
+- 2026-12-29 已将前台测试账号（ID `u10086`，昵称 `用户10086`）的密码改为随机值并清除旧会话；新密码保存在 `/root/supernature-user10086-password.txt`（600，仅 root 可读），旧的默认密码已失效。
 - 修改密码（在后台代码目录执行）：
 
 ```bash

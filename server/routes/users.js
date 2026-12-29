@@ -151,7 +151,7 @@ function register(router) {
     }
     if (body.privacy != null) {
       if (typeof body.privacy !== 'object' || Array.isArray(body.privacy)) throw new AppError(422, 'validation_error', '隐私设置格式不正确');
-      const allowed = ['show_favorites', 'show_following', 'hide_profile'];
+      const allowed = ['show_favorites', 'show_following', 'hide_profile', 'record_history', 'allow_dm'];
       const privacy = Object.assign(parseJson(user.privacy_json, {}), {});
       for (const k of allowed) if (typeof body.privacy[k] === 'boolean') privacy[k] = body.privacy[k];
       fields.push('privacy_json=?'); vals.push(JSON.stringify(privacy));
@@ -177,6 +177,31 @@ function register(router) {
         }
       }
       settings.appearance = appearance;
+      fields.push('settings_json=?'); vals.push(JSON.stringify(settings));
+    }
+    if (body.preferences != null) {
+      if (typeof body.preferences !== 'object' || Array.isArray(body.preferences)) throw new AppError(422, 'validation_error', '偏好设置格式不正确');
+      const settings = Object.assign(parseJson(user.settings_json, {}), {});
+      const preferences = Object.assign({}, settings.preferences || {});
+      if (body.preferences.notifications != null) {
+        if (typeof body.preferences.notifications !== 'object' || Array.isArray(body.preferences.notifications)) throw new AppError(422, 'validation_error', '通知设置格式不正确');
+        const notifications = Object.assign({}, preferences.notifications || {});
+        for (const key of ['review', 'journal', 'community']) {
+          if (typeof body.preferences.notifications[key] === 'boolean') notifications[key] = body.preferences.notifications[key];
+        }
+        preferences.notifications = notifications;
+      }
+      if (body.preferences.reading != null) {
+        if (typeof body.preferences.reading !== 'object' || Array.isArray(body.preferences.reading)) throw new AppError(422, 'validation_error', '阅读偏好格式不正确');
+        const reading = Object.assign({}, preferences.reading || {});
+        if (body.preferences.reading.fontSize != null) {
+          if (!['small', 'normal', 'large'].includes(body.preferences.reading.fontSize)) throw new AppError(422, 'validation_error', '正文字号不合法');
+          reading.fontSize = body.preferences.reading.fontSize;
+        }
+        if (typeof body.preferences.reading.serif === 'boolean') reading.serif = body.preferences.reading.serif;
+        preferences.reading = reading;
+      }
+      settings.preferences = preferences;
       fields.push('settings_json=?'); vals.push(JSON.stringify(settings));
     }
     if (fields.length) {

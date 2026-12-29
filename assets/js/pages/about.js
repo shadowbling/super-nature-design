@@ -11,7 +11,7 @@
           <div class="about-stamp">虚构设定<br>文献库<br>EST. 2024</div>
       </section>
       <div class="container about-layout" style="padding-top:34px">
-        <aside class="about-nav"><a href="#about">关于本站</a><a href="#scoring">评分细则</a><a href="#identities">分区与身份</a><a href="#debate">论战规则</a><a href="#privacy">隐私</a><a href="#faq">常见问题</a><a href="#contact">联系编辑部</a></aside>
+        <aside class="about-nav"><a href="#about">关于本站</a><a href="#scoring">评分细则</a><a href="#identities">分区与身份</a><a href="#debate">论战规则</a><a href="#privacy">隐私</a><a href="#terms">使用条款</a><a href="#faq">常见问题</a><a href="#contact">联系编辑部</a></aside>
         <div class="about-content">
           <section class="about-block" id="about">
             <h2>为什么要有这个站</h2>
@@ -21,7 +21,7 @@
 
           <section class="about-block" id="scoring">
             <h2>评分细则 <span class="small muted" style="font-family:var(--sans);font-weight:400">试行版 · 2026.12</span></h2>
-            <p>所有文章使用同一套评分公式。前台显示一位小数；判定精品、预警或锁定时，使用未四舍五入的原始数值。系统每 24 小时自动判定一次。</p>
+            <p>所有文章使用同一套评分公式。前台显示一位小数；判定精品、预警或锁定时，使用未四舍五入的原始数值。评分随有效赞踩实时计算；管理员调整评分规则后，已发布文章会按新规则重算。</p>
             <div class="formula">
               <div class="big">Score = K × (U − D) / (U + D + C)</div>
               <div class="defs">U：有效赞数　　D：有效踩数<br>K = ${scoring.k}（刻度系数）　　C = ${scoring.c}（平滑常数）</div>
@@ -30,7 +30,7 @@
               <div class="threshold"><b>S &gt; ${scoring.gold} 且有效票数 ≥ ${scoring.min}</b><span>精品 · 显示“精品”标识，进入设定池候选</span></div>
               <div class="threshold"><b>${num(scoring.warn)} &lt; S &lt; ${scoring.gold}</b><span>正常稿件 · 正常展示</span></div>
               <div class="threshold"><b>S &lt; ${num(scoring.warn)} 且有效票数 ≥ ${scoring.min}</b><span>预警 · 通知作者，稿件保持可见，允许修改</span></div>
-              <div class="threshold"><b>S &lt; ${num(scoring.lock)} 且有效票数 ≥ ${scoring.min}</b><span>锁定 · 对普通用户不可见，72 小时修改窗口</span></div>
+              <div class="threshold"><b>S &lt; ${num(scoring.lock)} 且有效票数 ≥ ${scoring.min}</b><span>锁定 · 对普通用户不可见；作者会收到修改提醒，修改后可重新送审</span></div>
             </div>
             <p style="margin-top:14px">有效总票数少于 ${scoring.min} 时，分数照常计算并显示，但不触发精品、预警、锁定中的任何一项，避免新稿被一两个早期票误伤。</p>
             <p class="small muted" style="margin-top:10px">评分参数与阈值由管理员在后台维护；每次修改都会记录版本与操作人。</p>
@@ -39,7 +39,7 @@
           <section class="about-block" id="identities">
             <h2>分区与身份</h2>
             <div class="data-list">
-              <div class="data-row"><dt>A 区 · 严肃文献</dt><dd>仅本尊身份；审核要求较高，双审；A 区未通过可降区至 B。</dd></div>
+              <div class="data-row"><dt>A 区 · 严肃文献</dt><dd>仅本尊身份；审核要求较高；A 区未通过可降区至 B。</dd></div>
               <div class="data-row"><dt>B 区 · 指点江山</dt><dd>本尊或虚拟身份；观点、暴论、分析；允许降区投稿。</dd></div>
               <div class="data-row"><dt>C 区 · 设定分享</dt><dd>本尊或虚拟身份；wiki / 假文献格式；支持联合投稿。</dd></div>
               <div class="data-row"><dt>D 区 · 论战约稿</dt><dd>身份类别须与目标文章作者一致：本尊对本尊，虚拟对虚拟。</dd></div>
@@ -55,8 +55,15 @@
 
           <section class="about-block" id="privacy">
             <h2>隐私</h2>
-            <p>浏览历史默认保留 90 天，仅自己可见，可随时关闭或清空。收藏夹默认私密；作者只能看到收藏总数，不会看到具体是谁收藏。邮箱仅用于登录与安全通知，不公开展示。</p>
+            <p>浏览历史默认保留 90 天，仅自己可见，可随时关闭或清空。收藏夹默认私密；作者只能看到收藏总数，不会看到具体是谁收藏。邮箱仅用于登录、安全、审核与季刊结果通知，不公开展示。</p>
             <p>本站已接入真实后端与持久化数据库：账号、身份、文章、评论、通知、收藏、关注、拉黑与浏览历史等数据保存在服务器，并在登录设备之间同步。</p>
+          </section>
+
+          <section class="about-block" id="terms">
+            <h2>使用条款</h2>
+            <p>本站内容为虚构设定创作与讨论，不构成现实事实陈述、学术出版物或专业意见。作者保留其提交内容的著作权，并授权本站用于页面展示、检索、引用标注与季刊汇编等站内用途。</p>
+            <p>用户不得发布违反法律法规、侵犯他人权利、垃圾广告或恶意破坏站点运行的内容。管理员可以依据分区规则与社区规范隐藏、锁定、移出季刊或删除内容，并记录处理原因；对处理结果有异议的，可通过站内申诉通道提交材料。</p>
+            <p>本站会持续调整功能与规则；涉及账号或保存内容的重大变化会在站内公告中说明。</p>
           </section>
 
           <section class="about-block" id="faq">
@@ -70,8 +77,8 @@
 
           <section class="about-block" id="contact">
             <h2>联系编辑部</h2>
-            <p>一般咨询：hello@supernature.example<br>审核与申诉：editor@supernature.example<br>季刊投稿：quarterly@supernature.example</p>
-            <p class="small muted">我们通常会在 2 个工作日内回复。涉及具体文章的申诉，请在站内“设置 → 申诉”提交工单，以便附上文章编号。</p>
+            <p>涉及具体文章、评论、账号处置或季刊评审的问题，请在站内通过“设置 → 申诉”提交工单，或在相应内容旁使用举报入口；工单会自动附上相关对象信息，编辑会在原处回复。</p>
+            <p class="small muted">一般站务联系也可以在申诉说明中注明“站务联系”，并留下可用的安全邮箱。</p>
           </section>
 
           <div class="notice" style="margin-top:22px">本站内容为虚构设定示例；账号、投稿、评论、收藏与管理员操作已接入真实后端，并按当前部署环境持久化保存。</div>

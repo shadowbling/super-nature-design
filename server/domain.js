@@ -127,7 +127,8 @@ function buildSnapshot(viewer) {
       appearance: (() => { const settings = parseJson(u.settings_json, {}); return settings.appearance && typeof settings.appearance === 'object' ? settings.appearance : null; })(),
       ...(viewer && viewer.id === u.id ? {
         email: u.email, phone: u.phone,
-        emailVerifiedAt: u.email_verified_at || null, phoneVerifiedAt: u.phone_verified_at || null
+        emailVerifiedAt: u.email_verified_at || null, phoneVerifiedAt: u.phone_verified_at || null,
+        preferences: (() => { const settings = parseJson(u.settings_json, {}); return settings.preferences && typeof settings.preferences === 'object' ? settings.preferences : {}; })()
       } : {}),
       lastLogin: u.last_login_at ? fmtDateTime(u.last_login_at) : null
     };
@@ -217,11 +218,14 @@ function buildSnapshot(viewer) {
   const viewerCallSubmissions = viewer ? db.prepare('SELECT DISTINCT article_id FROM journal_submissions WHERE submitted_by_user_id=?').all(viewer.id).map((r) => r.article_id) : [];
 
   function canViewArticle(a) {
-    if (a.status === 'published') return true;
-    if (!viewer) return false;
-    if (a.author_owner_id === viewer.id) return true;
-    if (coauthorsByArticle.has(a.id) && coauthorsByArticle.get(a.id).some((c) => c.owner === viewer.id)) return true;
-    return false;
+    const isOwner = !!viewer && (a.author_owner_id === viewer.id
+      || (coauthorsByArticle.has(a.id) && coauthorsByArticle.get(a.id).some((c) => c.owner === viewer.id)));
+    if (a.status === 'published') {
+      // Locked articles are hidden from ordinary readers but remain available to their authors.
+      if (a.quality_state === 'locked') return isOwner;
+      return true;
+    }
+    return isOwner;
   }
 
   const visibleArticles = articleRows.filter(canViewArticle);
@@ -298,6 +302,7 @@ function buildSnapshot(viewer) {
       statusKey: a.status,
       qualityState: a.quality_state,
       download: !!a.download_allowed,
+      sourceFileId: a.source_file_id || null,
       original: !!a.is_original,
       sourceUrl: a.source_url || null,
       cited,

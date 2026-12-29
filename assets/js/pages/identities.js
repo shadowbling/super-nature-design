@@ -34,7 +34,7 @@
                 ${SN.avatar(i.name, i.color)}
                 <div><h3><a href="identity.html?id=${i.id}">${SN.esc(i.name)}</a> ${i.kind === 'self' ? '<span class="badge badge--pine">本尊</span>' : '<span class="badge badge--ink">虚拟身份</span>'}</h3><p>${SN.esc(i.desc)}</p><div class="meta" style="margin-top:5px"><span>${i.works} 篇作品</span><span>创建于 ${i.since}</span><span>${i.kind === 'virtual' ? '可用于 B / C / E 区' : '可用于全部分区'}</span></div></div>
                 <div class="meta" style="justify-content:flex-end">${i.kind === 'self' ? '<span class="status status--ok">默认身份</span>' : '<span class="status">可切换</span>'}</div>
-                <div class="act"><a class="text-link" href="identity.html?id=${i.id}">作品</a><button class="btn btn--ghost btn--sm" type="button" data-edit="${i.id}">编辑</button><button class="btn btn--quiet btn--sm" type="button" data-use>使用</button>${i.kind === 'self' ? '<span class="tiny dim">本尊不可删除</span>' : `<button class="btn btn--quiet btn--sm" type="button" data-delete="${i.id}" style="color:var(--danger)">删除</button>`}</div>
+                <div class="act"><a class="text-link" href="identity.html?id=${i.id}">作品</a><button class="btn btn--ghost btn--sm" type="button" data-edit="${i.id}">编辑</button>${i.kind === 'self' ? '<span class="tiny dim">本尊不可删除</span>' : `<button class="btn btn--quiet btn--sm" type="button" data-delete="${i.id}" style="color:var(--danger)">删除</button>`}</div>
               </div>`).join('')}
             </div>
             <div class="panel" id="coauthor-accepted" style="margin-top:16px"><div class="side-title"><h3>已接受的联合投稿</h3><span>CO-AUTHOR</span></div><div class="small muted" id="coauthor-accepted-body">加载中…</div></div>
@@ -53,7 +53,6 @@
       const i = d.identities.find((x) => x.id === b.dataset.edit);
       if (i) openIdentity(i);
     }));
-    SN.qsa('[data-use]').forEach((b) => b.addEventListener('click', () => SN.toast('已切换身份（演示）')));
     SN.qsa('[data-delete]').forEach((b) => b.addEventListener('click', () => {
       const i = d.identities.find((x) => x.id === b.dataset.delete);
       if (i) deleteIdentity(i);

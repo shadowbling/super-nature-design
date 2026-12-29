@@ -38,7 +38,7 @@
       try { localStorage.setItem(this.key, '0'); } catch (e) { /* ignore */ }
     },
     gate(title, desc) {
-      return '<section class="page-head"><div class="container"><div class="auth-gate"><div class="auth-gate__mark">SN</div><p class="eyebrow">MEMBERS ONLY / 需要登录</p><h1>' + title + '</h1><p>' + desc + '</p><div class="row" style="justify-content:center;margin-top:18px"><button class="btn btn--accent" type="button" data-open-login>登录 / 注册</button><a class="btn btn--ghost" href="index.html">以游客身份逛逛</a></div><p class="tiny muted" style="margin-top:12px">演示账号：用户10086 / 123456</p></div></div></section>';
+      return '<section class="page-head"><div class="container"><div class="auth-gate"><div class="auth-gate__mark">SN</div><p class="eyebrow">MEMBERS ONLY / 需要登录</p><h1>' + title + '</h1><p>' + desc + '</p><div class="row" style="justify-content:center;margin-top:18px"><button class="btn btn--accent" type="button" data-open-login>登录 / 注册</button><a class="btn btn--ghost" href="index.html">以游客身份逛逛</a></div></div></div></section>';
     }
   };
 
@@ -188,7 +188,7 @@
     const meAvatar = me ? me.avatar : '访';
     const meColor = me ? me.color : 'c1';
     const meRole = me ? (me.role || '读者') : '访客';
-    const top = '<div class="topline"><div class="container topline-inner"><div class="ticker"><span class="dot"></span><span class="label">征稿</span><p>2027 春季刊「传承与误读」正在征稿，2027.01.20 截止 · <a href="journals.html">查看要求</a></p></div><div class="topline-links"><span class="prototype-tag">DESIGN PROTOTYPE</span><a class="hide-sm" href="review.html">评审索引</a><span class="sep hide-sm"></span><a class="hide-sm" href="about.html#scoring">评分规则</a></div></div></div>';
+    const top = '<div class="topline"><div class="container topline-inner"><div class="ticker"><span class="dot"></span><span class="label">征稿</span><p>2027 春季刊「传承与误读」正在征稿，2027.01.20 截止 · <a href="journals.html">查看要求</a></p></div><div class="topline-links">' + (SN.apiMode ? '' : '<span class="prototype-tag">DESIGN PROTOTYPE</span><a class="hide-sm" href="review.html">评审索引</a><span class="sep hide-sm"></span>') + '<a class="hide-sm" href="about.html#scoring">评分规则</a></div></div></div>';
     const links = nav.map(([href, label, key]) =>
       '<a href="' + href + '"' + (active === key ? ' aria-current="page"' : '') + '>' + label + '</a>'
     ).join('');
@@ -218,11 +218,11 @@
 
   SN.renderFooter = function () {
     return '<footer class="site-foot"><div class="container"><div class="foot-main">' +
-      '<div><div class="foot-brand"><span class="brand-seal">SN</span><strong>SUPER NATURE</strong></div><p class="foot-intro">为虚构世界建立可引用的坐标。一个由作者、读者与编辑共同维护的虚构设定文献库。</p><p class="foot-fictional">本站所有文章、期刊、身份与事件均为虚构设计示例，仅用于网站原型评审，不构成真实出版物或学术记录。</p></div>' +
+      '<div><div class="foot-brand"><span class="brand-seal">SN</span><strong>SUPER NATURE</strong></div><p class="foot-intro">为虚构世界建立可引用的坐标。一个由作者、读者与编辑共同维护的虚构设定文献库。</p><p class="foot-fictional">本站所有文章、期刊、身份与事件均为虚构设定与创作示例，不构成真实出版物或学术记录。</p></div>' +
       '<div class="foot-col"><h4>探索</h4><a href="library.html">文献库</a><a href="journals.html">季刊</a><a href="channel.html">频道</a><a href="debate.html">论战大厅</a></div>' +
       '<div class="foot-col"><h4>参与</h4><a href="publish.html">投稿</a><a href="identities.html">身份管理</a><a href="favorites.html">收藏夹</a><a href="history.html">浏览历史</a></div>' +
-      '<div class="foot-col"><h4>关于</h4><a href="about.html">关于本站</a><a href="about.html#scoring">评分规则</a><a href="about.html#faq">常见问题</a><a href="review.html">评审索引</a></div>' +
-      '</div><div class="foot-bottom"><span>© 2024–2026 Super Nature · 虚构设定文献库 · 设计原型 v3</span><span class="fb-links"><a href="review.html">评审索引</a><a href="about.html#privacy">隐私</a><a href="about.html#terms">使用条款</a><a href="about.html#contact">联系编辑部</a></span></div></div></footer>';
+      '<div class="foot-col"><h4>关于</h4><a href="about.html">关于本站</a><a href="about.html#scoring">评分规则</a><a href="about.html#faq">常见问题</a>' + (SN.apiMode ? '' : '<a href="review.html">评审索引</a>') + '</div>' +
+      '</div><div class="foot-bottom"><span>© 2024–2026 Super Nature · 虚构设定文献库' + (SN.apiMode ? '' : ' · 设计原型 v3') + '</span><span class="fb-links">' + (SN.apiMode ? '' : '<a href="review.html">评审索引</a>') + '<a href="about.html#privacy">隐私</a><a href="about.html#terms">使用条款</a><a href="about.html#contact">联系编辑部</a></span></div></div></footer>';
   };
 
   /* ---------- block relationships ---------- */
@@ -285,14 +285,41 @@
 
   /* ---------- pagination ---------- */
   SN.pagination = function (total, current, pages) {
-    let html = '<div class="pagination">';
-    html += '<button class="page-btn" disabled>' + SN.icon('chevron') + '</button>';
-    for (let i = 1; i <= Math.min(pages || 5, 7); i++) {
-      html += '<button class="page-btn' + (i === current ? ' is-current' : '') + '">' + String(i).padStart(2, '0') + '</button>';
+    total = Math.max(0, Number(total) || 0);
+    pages = Math.max(1, Number(pages) || 1);
+    current = Math.min(Math.max(1, Number(current) || 1), pages);
+    let items = [];
+    if (pages <= 7) {
+      for (let i = 1; i <= pages; i++) items.push(i);
+    } else if (current <= 4) {
+      items = [1, 2, 3, 4, 5, 'gap', pages];
+    } else if (current >= pages - 3) {
+      items = [1, 'gap', pages - 4, pages - 3, pages - 2, pages - 1, pages];
+    } else {
+      items = [1, 'gap', current - 1, current, current + 1, 'gap', pages];
     }
-    html += '<button class="page-btn">' + SN.icon('chevron') + '</button>';
-    html += '<span class="page-total">共 ' + total + ' 条 · 1 / ' + (pages || 5) + '</span></div>';
+    let html = '<div class="pagination">';
+    html += '<button class="page-btn page-btn--prev" type="button" data-page="' + (current - 1) + '"' + (current <= 1 ? ' disabled' : '') + ' aria-label="上一页">' + SN.icon('chevron') + '</button>';
+    for (const item of items) {
+      if (item === 'gap') {
+        html += '<span class="page-gap">…</span>';
+      } else {
+        html += '<button class="page-btn' + (item === current ? ' is-current' : '') + '" type="button" data-page="' + item + '">' + String(item).padStart(2, '0') + '</button>';
+      }
+    }
+    html += '<button class="page-btn page-btn--next" type="button" data-page="' + (current + 1) + '"' + (current >= pages ? ' disabled' : '') + ' aria-label="下一页">' + SN.icon('chevron') + '</button>';
+    html += '<span class="page-total">共 ' + total + ' 条 · ' + current + ' / ' + pages + '</span></div>';
     return html;
+  };
+
+  SN.bindPagination = function (onChange) {
+    SN.qsa('.pagination [data-page]').forEach((button) => {
+      button.addEventListener('click', () => {
+        if (button.disabled) return;
+        const page = Number(button.dataset.page);
+        if (Number.isFinite(page)) onChange(page);
+      });
+    });
   };
 
   SN.empty = function (title, sub) {
@@ -361,7 +388,6 @@
 
   SN.loginHTML = function (mode) {
     const isRegister = mode === 'register';
-    const demo = !SN.apiMode;
     const emailHint = SN.apiMode ? '（必填，需完成邮箱验证）' : '（必填）';
     return '<h2>' + (isRegister ? '创建账号' : '登录 Super Nature') + '</h2>' +
       '<p class="m-sub">' + (SN.apiMode ? '登录后收藏、投稿、评论等记录会保存到服务器。' : '演示原型：任意账号密码均可登录，数据不会上传。') + '</p>' +
@@ -370,8 +396,8 @@
       (isRegister
         ? '<div class="field"><label>昵称</label><input class="input" name="nickname" type="text" placeholder="2–24 个字符，不能重复" autocomplete="nickname" data-reg-field required></div>' +
           '<div class="field"><label>安全邮箱 <span class="tiny muted">' + emailHint + '</span></label><input class="input" name="email" type="email" placeholder="name@example.com" autocomplete="email" data-reg-field required></div>'
-        : '<div class="field"><label>昵称 / 邮箱 / 手机号</label><input class="input" name="account" type="text" placeholder="昵称、邮箱或手机号" value="' + (demo ? 'user10086' : '') + '" autocomplete="username"></div>') +
-      '<div class="field"><label>密码</label><input class="input" name="password" type="password" placeholder="至少 6 位" value="' + (!isRegister && demo ? '123456' : '') + '" autocomplete="' + (isRegister ? 'new-password' : 'current-password') + '"' + (isRegister ? ' data-reg-field' : '') + ' required></div>' +
+        : '<div class="field"><label>昵称 / 邮箱 / 手机号</label><input class="input" name="account" type="text" placeholder="昵称、邮箱或手机号" autocomplete="username"></div>') +
+      '<div class="field"><label>密码</label><input class="input" name="password" type="password" placeholder="至少 6 位" autocomplete="' + (isRegister ? 'new-password' : 'current-password') + '"' + (isRegister ? ' data-reg-field' : '') + ' required></div>' +
       (isRegister ? '<div class="field"><label>确认密码</label><input class="input" name="passwordConfirm" type="password" placeholder="再次输入密码" autocomplete="new-password" data-reg-field required></div>' : '') +
       (isRegister && SN.apiMode
         ? '<div class="field"><label>邮箱验证码</label><div class="row" style="gap:8px;align-items:center"><input class="input" name="code" type="text" inputmode="numeric" maxlength="6" placeholder="6 位数字" autocomplete="one-time-code" data-reg-code style="flex:1"><button class="btn btn--ghost btn--sm" type="button" data-reg-send style="white-space:nowrap">发送验证码</button></div><span class="hint" data-reg-code-hint>验证码会发送到你填写的安全邮箱，10 分钟内有效。</span><div class="row-between" style="margin-top:6px"><span></span><button class="text-link small" type="button" data-reg-restart style="border:0;background:none;padding:0;cursor:pointer;color:var(--accent);display:none">修改注册资料</button></div></div>'
@@ -649,7 +675,7 @@
         return;
       }
       if (act === 'reply') {
-        SN.openModal('<h2>回复 ' + SN.esc(target.name) + '</h2><p class="m-sub">回复会立即展示；系统会先做 AI 敏感词检测，不再默认送管理员审核。</p>' +
+        SN.openModal('<h2>回复 ' + SN.esc(target.name) + '</h2><p class="m-sub">回复会立即展示。</p>' +
           '<form class="auth-form" data-comment-reply-form><div class="field"><label>回复内容</label><textarea class="textarea" name="reply" placeholder="写下你的回复…" style="min-height:90px" required></textarea></div><div class="row" style="justify-content:flex-end"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn btn--accent" type="submit">发布回复</button></div></form>');
         const form = SN.qs('[data-comment-reply-form]');
         if (form) form.addEventListener('submit', async (ev) => {
@@ -661,7 +687,7 @@
               const res = await SN.api.post(endpoint, { content: text, parentId: target.id });
               SN.closeModal();
               replaceTree(res.comments || []);
-              SN.toast('回复已发布 · AI 敏感词检测通过');
+              SN.toast('回复已发布');
             } catch (error) { SN.toast(error.message || '回复失败'); }
             return;
           }
@@ -669,7 +695,7 @@
           c.replies.push({ name: user ? user.name : '用户', color: user ? user.color : 'c1', time: '刚刚', text, likes: 0 });
           SN.closeModal();
           paint(); persist();
-          SN.toast('回复已发布 · AI 敏感词检测通过');
+          SN.toast('回复已发布');
         });
       }
     };
@@ -797,11 +823,6 @@
         return '<p>' + SN.esc(b.x) + '</p>';
       }).join('');
     }
-    return '<p>' + SN.esc(a.abstract) + '</p>' +
-      '<h2>一、问题的提出</h2><p>在虚构设定的研究中，最容易滑向两个极端：把设定当成无需解释的趣味，或把它当成可以被任意套用的规则。本文试图在两者之间找到一条更窄的路：追问设定在什么条件下能够被引用。</p>' +
-      '<p>“可引用”并不意味着它是真的，而意味着后来者可以准确地知道自己在引用什么、引用的边界在哪里、以及如果误读会发生什么。</p>' +
-      '<h2>二、边界如何被建立</h2><p>边界首先来自代价。一个能力如果不需要支付任何东西，它就无法成为叙事中的选择；一个世界如果不需要维护任何东西，它就无法产生历史。</p>' +
-      '<blockquote>设定不是名词表，而是让读者相信“做这件事要付出什么”的装置。</blockquote>' +
-      '<h2>三、结论与遗留问题</h2><p>本文不提供最终答案。它更愿意把问题留在桌面上：当越来越多的作者开始写设定集，我们是否需要一套更明确的引用伦理？</p>';
+    return '';
   };
 })();

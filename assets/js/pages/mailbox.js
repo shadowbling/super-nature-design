@@ -139,7 +139,7 @@
         <button class="btn btn--quiet btn--sm" type="button" data-chat-block ${isBlocked ? 'disabled' : ''} style="color:var(--danger)">${isBlocked ? '已拉黑' : '拉黑'}</button>
       </div>
       <div class="chat-messages" id="chat-messages">
-        <span class="chat-date">${SN.date('2026-12-13')} · 演示会话</span>
+        <span class="chat-date">最近消息${conv.time ? ' · ' + SN.esc(String(conv.time)) : ''}</span>
         ${(conv.messages || []).map((m) => `<div class="chat-msg ${m.from === 'me' ? 'me' : 'them'}">${SN.esc(m.text)}<time>${SN.esc(m.time)}</time></div>`).join('')}
       </div>
       ${isBlocked ? '<div class="notice" style="margin:14px 18px 0">你已拉黑该用户，无法继续发送私信。可在设置中解除拉黑。</div>' : `<form class="chat-form" id="dm-form"><textarea class="textarea" id="dm-input" placeholder="写一条私信…（Enter 发送，Shift+Enter 换行）"></textarea><button class="btn btn--accent" type="submit">发送</button></form>`}

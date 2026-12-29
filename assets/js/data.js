@@ -464,13 +464,13 @@
 
   const admin = {
     admins: [
-      { id: 'u10086', name: '用户10086', role: '超级管理员', level: 1, status: '正常', email: 'user10086@example.com', since: '2024-03-18', lastLogin: '2026-12-17 15:42', password: '123456' },
-      { id: 'palala', name: '帕拉拉', role: '内容编辑', level: 2, status: '正常', email: 'palala@example.com', since: '2024-04-02', lastLogin: '2026-12-17 14:18', password: '123456' },
-      { id: 'heimao', name: '黑猫不睡', role: '内容编辑', level: 2, status: '正常', email: 'blackcat@example.com', since: '2024-07-11', lastLogin: '2026-12-16 22:40', password: '123456' },
-      { id: 'jingling', name: '精灵医生', role: '社区管理员', level: 3, status: '正常', email: 'elfdoctor@example.com', since: '2024-09-08', lastLogin: '2026-12-16 18:02', password: '123456' },
-      { id: 'qiao', name: '桥下', role: '季刊编辑', level: 4, status: '正常', email: 'qiao@example.com', since: '2024-11-03', lastLogin: '2026-12-14 20:16', password: '123456' },
-      { id: 'moss', name: '苔藓工坊', role: '数据观察员', level: 5, status: '正常', email: 'moss@example.com', since: '2025-02-12', lastLogin: '2026-12-13 11:08', password: '123456' },
-      { id: 'airen', name: '矮人铁匠', role: '实习审核', level: 6, status: '限流', email: 'dwarf@example.com', since: '2025-01-19', lastLogin: '2026-12-15 09:12', password: '123456' },
+      { id: 'u10086', name: '用户10086', role: '超级管理员', level: 1, status: '正常', email: 'user10086@example.com', since: '2024-03-18', lastLogin: '2026-12-17 15:42' },
+      { id: 'palala', name: '帕拉拉', role: '内容编辑', level: 2, status: '正常', email: 'palala@example.com', since: '2024-04-02', lastLogin: '2026-12-17 14:18' },
+      { id: 'heimao', name: '黑猫不睡', role: '内容编辑', level: 2, status: '正常', email: 'blackcat@example.com', since: '2024-07-11', lastLogin: '2026-12-16 22:40' },
+      { id: 'jingling', name: '精灵医生', role: '社区管理员', level: 3, status: '正常', email: 'elfdoctor@example.com', since: '2024-09-08', lastLogin: '2026-12-16 18:02' },
+      { id: 'qiao', name: '桥下', role: '季刊编辑', level: 4, status: '正常', email: 'qiao@example.com', since: '2024-11-03', lastLogin: '2026-12-14 20:16' },
+      { id: 'moss', name: '苔藓工坊', role: '数据观察员', level: 5, status: '正常', email: 'moss@example.com', since: '2025-02-12', lastLogin: '2026-12-13 11:08' },
+      { id: 'airen', name: '矮人铁匠', role: '实习审核', level: 6, status: '限流', email: 'dwarf@example.com', since: '2025-01-19', lastLogin: '2026-12-15 09:12' },
       { id: 'system', name: '系统', role: '审核模块', level: 0, status: '运行中', special: true, email: 'system@supernature.internal', since: '2024-01-01', lastLogin: '—' }
     ],
     loginRecords: [

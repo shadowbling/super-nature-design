@@ -1,8 +1,21 @@
 (function () {
   const SN = window.SN;
   const d = SN.data;
+  const PAGE_SIZE = 8;
+  const params = new URLSearchParams(location.search);
+  let currentPage = Math.max(1, parseInt(params.get('page') || '1', 10) || 1);
+
+  function syncPage() {
+    const u = new URL(location.href);
+    if (currentPage > 1) u.searchParams.set('page', currentPage);
+    else u.searchParams.delete('page');
+    history.replaceState(null, '', u.toString());
+  }
 
   window.SN_PAGE = function () {
+    const totalPages = Math.max(1, Math.ceil(d.posts.length / PAGE_SIZE));
+    currentPage = Math.min(Math.max(1, currentPage), totalPages);
+    const pagePosts = d.posts.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
     const main = document.getElementById('main');
     main.innerHTML = `
       <section class="page-head">
@@ -16,21 +29,23 @@
       <div class="container channel-layout">
         <div>
           <div class="row-between" style="padding:16px 0;border-bottom:1px solid var(--rule)">
-            <div class="tabs" style="border-bottom:0"><button class="tab is-active">全部</button><button class="tab">求助</button><button class="tab">分享</button><button class="tab">吐槽</button><button class="tab">失败设定</button></div>
-            <span class="small muted">按最新回复</span>
+            <span class="small muted">共 ${d.posts.length} 条 · 按最新发布</span>
           </div>
-          <div>${d.posts.map((p, i) => `
+          <div>${pagePosts.map((p, i) => {
+            const linked = p.linked ? SN.article(p.linked) : null;
+            return `
             <article class="post-card">
               ${SN.avatar(p.author.name, p.author.color)}
               <div class="post-card__body">
-                <div class="post-card__head"><a href="profile.html" style="color:var(--ink-2)">${SN.esc(p.author.name)}</a><span>·</span><span>${p.date}</span>${i === 0 ? '<span class="badge badge--gold">讨论热帖</span>' : ''}</div>
+                <div class="post-card__head"><a href="${SN.authorHref(p.author)}" style="color:var(--ink-2)">${SN.esc(p.author.name)}</a><span>·</span><span>${p.date}</span>${p.pinned ? '<span class="badge badge--gold">置顶帖</span>' : ''}</div>
                 <h3><a href="channel-post.html?id=${p.id}" target="_blank" rel="noopener">${SN.esc(p.title)}</a></h3>
                 <p>${SN.esc(p.excerpt)}</p>
-                <div class="post-card__foot"><span>${SN.icon('eye')} ${p.views}</span><span>${SN.icon('comment')} ${p.comments}</span><span>${SN.icon('heart')} ${p.likes}</span>${p.linked ? `<span>关联 ${SN.esc(SN.article(p.linked).no)}</span>` : ''}</div>
+                <div class="post-card__foot"><span>${SN.icon('eye')} ${p.views}</span><span>${SN.icon('comment')} ${p.comments}</span><span>${SN.icon('heart')} ${p.likes}</span>${p.linked ? `<span>关联 ${linked ? SN.esc(linked.no) : '已消失文章'}</span>` : ''}</div>
               </div>
-              <div class="post-card__num">#${String(i + 1).padStart(2, '0')}</div>
-            </article>`).join('')}</div>
-          ${SN.pagination(128, 1, 8)}
+              <div class="post-card__num">#${String((currentPage - 1) * PAGE_SIZE + i + 1).padStart(2, '0')}</div>
+            </article>`;
+          }).join('')}</div>
+          ${totalPages > 1 ? SN.pagination(d.posts.length, currentPage, totalPages) : ''}
         </div>
         <aside class="home-side">
           <div class="panel">
@@ -39,21 +54,24 @@
             <div class="data-list" style="margin-top:10px"><div class="data-row"><dt>发帖</dt><dd>不限身份</dd></div><div class="data-row"><dt>关联文章</dt><dd>可选，最多 1 篇</dd></div><div class="data-row"><dt>举报</dt><dd>24 小时内处理</dd></div></div>
           </div>
           <div class="panel">
-            <div class="side-title"><h3>本周话题</h3><span>TRENDING</span></div>
-            ${['# 设定集是不是写得太多了', '# 没有森林怎么做弓', '# 你最想删掉的旧设定', '# 论战礼仪'].map((t, i) => `<a class="row-between" style="padding:8px 0;border-bottom:1px solid var(--rule);font-size:11px" href="search.html?q=${encodeURIComponent(t.slice(2))}"><span>${t}</span><span class="tiny dim">${[42, 31, 27, 18][i]}</span></a>`).join('')}
+            <div class="side-title"><h3>话题入口</h3><span>TOPICS</span></div>
+            ${['设定集是不是写得太多了', '没有森林怎么做弓', '你最想删掉的旧设定', '论战礼仪'].map((t) => `<a style="display:block;padding:8px 0;border-bottom:1px solid var(--rule);font-size:11px" href="search.html?q=${encodeURIComponent(t)}">${SN.esc(t)}</a>`).join('')}
           </div>
           <div class="panel">
             <div class="side-title"><h3>活跃作者</h3><span>ACTIVE</span></div>
-            ${d.users ? Object.values(d.users).slice(0, 4).map((u) => `<a class="row" style="padding:7px 0;gap:8px" href="profile.html">${SN.avatar(u.name, u.color, 'sm')}<span style="flex:1;font-size:11px">${SN.esc(u.name)}</span><span class="tiny dim">${u.works} 篇</span></a>`).join('') : ''}
+            ${d.users ? Object.values(d.users).slice(0, 4).map((u) => `<a class="row" style="padding:7px 0;gap:8px" href="profile.html?id=${encodeURIComponent(u.id)}">${SN.avatar(u.name, u.color, 'sm')}<span style="flex:1;font-size:11px">${SN.esc(u.name)}</span><span class="tiny dim">${u.works} 篇</span></a>`).join('') : ''}
           </div>
         </aside>
       </div>`;
 
-    SN.qsa('.tab').forEach((tab) => tab.addEventListener('click', () => {
-      SN.qsa('.tab').forEach((t) => t.classList.remove('is-active'));
-      tab.classList.add('is-active');
-      SN.toast('已切换到「' + tab.textContent + '」（演示）');
-    }));
+    SN.bindPagination((nextPage) => {
+      if (nextPage < 1 || nextPage === currentPage) return;
+      currentPage = nextPage;
+      syncPage();
+      window.SN_PAGE();
+      const target = document.querySelector('.channel-layout');
+      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
     SN.qsa('[data-compose-post]').forEach((b) => b.addEventListener('click', openComposer));
   };
 

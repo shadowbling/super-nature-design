@@ -1,7 +1,7 @@
 'use strict';
 
 const { db, nowIso } = require('./db');
-const { fmtDateTime } = require('./domain');
+const { fmtDateTime, parseJson } = require('./domain');
 const { readConfig, sendTemplateEmail } = require('./email');
 
 const SUBJECTS = {
@@ -40,8 +40,15 @@ function escapeTemplateData(data) {
 async function sendKeyEmail(userId, templateKey, templateData, options = {}) {
   try {
     if (!userId) return { sent: false, skipped: 'no_user' };
-    const user = db.prepare('SELECT id, email, email_verified_at, deleted_at FROM users WHERE id=?').get(userId);
+    const user = db.prepare('SELECT id, email, email_verified_at, settings_json, deleted_at FROM users WHERE id=?').get(userId);
     if (!user || user.deleted_at) return { sent: false, skipped: 'user_unavailable' };
+    const notificationCategory = templateKey === 'review' ? 'review'
+      : templateKey === 'journal' ? 'journal'
+        : ['report', 'appeal', 'moderation'].includes(templateKey) ? 'community' : null;
+    if (notificationCategory) {
+      const preferences = parseJson(user.settings_json, {}).preferences || {};
+      if ((preferences.notifications || {})[notificationCategory] === false) return { sent: false, skipped: 'preference_disabled' };
+    }
 
     let recipient = options.to || user.email;
     if (!recipient) return { sent: false, skipped: 'email_missing' };

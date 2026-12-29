@@ -35,7 +35,6 @@
           </div>
           <div class="id-actions">
             ${owner ? `<a class="btn btn--ghost" href="profile.html?id=${encodeURIComponent(owner.id)}" target="_blank" rel="noopener">${SN.icon('user')}所属用户</a>` : ''}
-            <button class="btn" type="button" data-use-identity>使用此身份</button>
           </div>
         </div>
 
@@ -74,11 +73,6 @@
         </div>
       </div>`;
 
-    SN.qsa('[data-use-identity]').forEach((b) => b.addEventListener('click', () => {
-      b.textContent = '已切换';
-      b.classList.add('is-on');
-      SN.toast('已切换到身份「' + identity.name + '」（演示）');
-    }));
   };
 
   function isOwner(person) {

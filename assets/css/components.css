@@ -575,6 +575,9 @@
 .page-btn:hover { border-color: var(--ink-2); color: var(--ink); }
 .page-btn.is-current { background: var(--ink); border-color: var(--ink); color: var(--paper); }
 .page-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+.page-btn--prev svg { transform: rotate(90deg); }
+.page-btn--next svg { transform: rotate(-90deg); }
+.page-gap { display: grid; place-items: center; min-width: 22px; color: var(--ink-4); font-family: var(--mono); font-size: 10.5px; }
 .page-total { margin-left: auto; color: var(--ink-4); font-family: var(--mono); font-size: 10px; }
 
 /* ---------- modal ---------- */

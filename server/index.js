@@ -122,6 +122,11 @@ cleanupExpiredSessions();
 setInterval(cleanupExpiredSessions, 3600 * 1000).unref?.();
 cleanupExpiredCodes();
 setInterval(cleanupExpiredCodes, 6 * 3600 * 1000).unref?.();
+function cleanupReadHistory() {
+  db.prepare('DELETE FROM read_history WHERE last_viewed_at < ?').run(new Date(Date.now() - 90 * 86400000).toISOString());
+}
+cleanupReadHistory();
+setInterval(cleanupReadHistory, 24 * 3600 * 1000).unref?.();
 
 server.listen(PORT, HOST, () => {
   console.log(`Super Nature API listening on http://${HOST}:${PORT}`);

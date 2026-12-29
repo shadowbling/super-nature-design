@@ -1,4 +1,4 @@
-﻿# Super Nature · 虚构设定文献库
+# Super Nature · 虚构设定文献库
 
 虚构设定文献库。第三版按照 2026-12-13 新版设计稿重做，前台 20 页 + 管理后台 11 页 + 评审索引，共 32 个页面；已接入真实 Node 后端与 SQLite 数据库。
 
@@ -7,16 +7,16 @@
 **正式站点：** https://www.supernaturelib.com/
 
 - 首页：https://www.supernaturelib.com/
-- 评审索引：https://www.supernaturelib.com/review.html
+- 评审索引（设计阶段内部页，已加 noindex）：https://www.supernaturelib.com/review.html
 - 管理后台：https://www.supernaturelib.com/admin/ （独立登录入口）
 - 阅读页三种状态：
   - 默认：未登录时显示访客预览，登录后显示完整读者视图
   - 访客（强制）：`/article.html?id=a1&guest=1`
   - 作者（撤回 / 修改，需登录）：`/article.html?id=a1&owner=1`
 
-前台默认以未登录访客身份打开；演示登录账号为 `用户10086 / 123456`。退出登录状态会持久保存，可正常测试游客视图。
+前台默认以未登录访客身份打开；登录账号与密码由部署环境配置，不再在前台页面或静态脚本中展示演示凭据。退出登录状态会持久保存，可正常测试游客视图。
 
-后台登录账号：`u10086`（超级管理员）。生产环境的管理员密码在首次建库时单独设置，不写入仓库；本地演示默认密码为 `123456`。后台每次新会话访问 `/admin/` 都需要登录，登录与审核操作都会写入登录记录与审计日志。
+后台登录账号：`u10086`（超级管理员）。生产环境的管理员密码在首次建库时单独设置，不写入仓库；本地开发可通过 `SN_SEED_ADMIN_PASSWORD` 设置密码，首次建库后请立即修改。后台每次新会话访问 `/admin/` 都需要登录，登录与审核操作都会写入登录记录与审计日志。
 
 **GitHub Pages 镜像：** https://shadowbling.github.io/super-nature-design/review.html （无 Node API，自动退回本地演示数据）
 

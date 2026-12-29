@@ -165,12 +165,15 @@ function register(router) {
     if (!row) throw new AppError(404, 'article_not_found', '文章不存在或已撤回');
     const coowner = viewer ? db.prepare(`SELECT 1 FROM article_authors aa JOIN identities i ON i.id=aa.identity_id
       WHERE aa.article_id=? AND aa.status='accepted' AND i.owner_id=?`).get(row.id, viewer.id) : null;
-    const canView = row.status === 'published' || (viewer && (row.author_owner_id === viewer.id || !!coowner));
+    const canView = (row.status === 'published' && row.quality_state !== 'locked') || (viewer && (row.author_owner_id === viewer.id || !!coowner));
     if (!canView) throw new AppError(404, 'article_not_found', '文章不存在或不可见');
     db.prepare('UPDATE articles SET views=views+1 WHERE id=?').run(row.id);
     if (viewer) {
-      db.prepare(`INSERT INTO read_history(user_id, article_id, last_viewed_at, view_count) VALUES(?,?,?,1)
-        ON CONFLICT(user_id, article_id) DO UPDATE SET last_viewed_at=excluded.last_viewed_at, view_count=view_count+1`).run(viewer.id, row.id, nowIso());
+      const viewerPrivacy = parseJson(viewer.privacy_json, {});
+      if (viewerPrivacy.record_history !== false) {
+        db.prepare(`INSERT INTO read_history(user_id, article_id, last_viewed_at, view_count) VALUES(?,?,?,1)
+          ON CONFLICT(user_id, article_id) DO UPDATE SET last_viewed_at=excluded.last_viewed_at, view_count=view_count+1`).run(viewer.id, row.id, nowIso());
+      }
     }
     const snap = buildSnapshot(viewer);
     const article = snap.articles.find((a) => a.id === row.id);
@@ -372,7 +375,7 @@ function register(router) {
           const notices = {
             featured: ['高分祝贺', `《${row.title}》评分达到 ${q.score.toFixed(1)}，已进入精品候选。`],
             warning: ['评分预警', `《${row.title}》当前评分 ${q.score.toFixed(1)}，请查看评论并考虑修改。`],
-            locked: ['锁定通知', `《${row.title}》评分 ${q.score.toFixed(1)}，已进入锁定状态，请在 72 小时内修改。`]
+            locked: ['锁定通知', `《${row.title}》评分 ${q.score.toFixed(1)}，已进入锁定状态，可在修改后重新送审。`]
           };
           if (notices[q.state]) {
             db.prepare(`INSERT INTO notifications(id, user_id, kind, title, body, link, from_label, severity, created_at)

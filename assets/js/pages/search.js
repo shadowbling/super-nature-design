@@ -2,7 +2,8 @@
   const SN = window.SN;
   const d = SN.data;
   const params = new URLSearchParams(location.search);
-  const REF = new Date('2026-12-13T23:59:59');
+  const REF = new Date();
+  const PAGE_SIZE = 8;
 
   const state = {
     q: (params.get('q') || '').trim(),
@@ -11,7 +12,8 @@
     time: params.get('time') || 'all',
     score: params.get('score') || 'all',
     journal: params.get('journal') === 'only' ? 'only' : 'all',
-    sort: params.get('sort') || 'relevance'
+    sort: params.get('sort') || 'relevance',
+    page: Math.max(1, parseInt(params.get('page') || '1', 10) || 1)
   };
 
   const base = d.articles.filter((a) => a.status !== '待审核' && a.status !== '锁定' && !SN.articleBlocked(a));
@@ -39,6 +41,19 @@
     return 'normal';
   }
 
+  function relevance(a) {
+    const k = state.q.trim().toLowerCase();
+    if (!k) return 0;
+    let score = 0;
+    if ((a.title || '').toLowerCase().includes(k)) score += 8;
+    if ((a.tags || []).some((t) => String(t).toLowerCase().includes(k))) score += 4;
+    if ((a.abstract || '').toLowerCase().includes(k)) score += 2;
+    if ((a.author && a.author.name || '').toLowerCase().includes(k)) score += 3;
+    if ((a.coauthors || []).some((c) => String(c.name || '').toLowerCase().includes(k))) score += 1;
+    if ((a.no || '').toLowerCase().includes(k)) score += 2;
+    return score;
+  }
+
   function filtered() {
     return qMatches().filter((a) => {
       if (state.zone !== 'all' && a.zone !== state.zone) return false;
@@ -51,7 +66,7 @@
       if (state.sort === 'latest') return b.date.localeCompare(a.date);
       if (state.sort === 'score') return SN.score(b.up, b.down) - SN.score(a.up, a.down);
       if (state.sort === 'views') return b.views - a.views;
-      return 0;
+      return relevance(b) - relevance(a) || b.date.localeCompare(a.date);
     });
   }
 
@@ -64,6 +79,7 @@
     if (state.score !== 'all') q.set('score', state.score);
     if (state.journal === 'only') q.set('journal', 'only');
     if (state.sort !== 'relevance') q.set('sort', state.sort);
+    if (state.page > 1) q.set('page', state.page);
     const s = q.toString();
     history.replaceState(null, '', 'search.html' + (s ? '?' + s : ''));
   }
@@ -84,6 +100,9 @@
   function render() {
     const matches = qMatches();
     const list = filtered();
+    const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+    state.page = Math.min(Math.max(1, Number(state.page) || 1), totalPages);
+    const page = state.page;
     const main = document.getElementById('main');
     main.innerHTML = `
       <section class="page-head" style="padding-bottom:26px">
@@ -142,34 +161,45 @@
           </div>
           ${activeChips()}
           ${state.q ? `<p class="small muted" style="margin:14px 0 0">“${SN.esc(state.q)}” 的检索结果 · 已排除被拉黑作者的文章</p>` : '<p class="small muted" style="margin:14px 0 0">未输入关键词，展示全部可检索文献 · 已排除被拉黑作者的文章</p>'}
-          <div class="article-list" style="margin-top:16px">${list.slice(0, 8).map((a, i) => SN.articleRow(a, i + 1)).join('') || SN.empty('没有找到相关文献', '换一个关键词，或减少筛选条件。')}</div>
-          ${SN.pagination(list.length, 1, Math.max(1, Math.ceil(list.length / 8)))}
+          <div class="article-list" style="margin-top:16px">${list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((a, i) => SN.articleRow(a, (page - 1) * PAGE_SIZE + i + 1)).join('') || SN.empty('没有找到相关文献', '换一个关键词，或减少筛选条件。')}</div>
+          ${totalPages > 1 ? SN.pagination(list.length, page, totalPages) : ''}
         </div>
       </div>`;
 
     SN.qsa('[data-filter]').forEach((b) => b.addEventListener('click', () => {
       state[b.dataset.filter] = b.dataset.value;
+      state.page = 1;
       syncUrl();
       render();
     }));
     SN.qsa('[data-clear-filter]').forEach((b) => b.addEventListener('click', () => {
       state[b.dataset.clearFilter] = 'all';
+      state.page = 1;
       syncUrl();
       render();
     }));
     SN.qsa('[data-clear-all]').forEach((b) => b.addEventListener('click', () => {
       state.zone = state.time = state.score = state.journal = 'all';
+      state.page = 1;
       syncUrl();
       render();
     }));
     const sortEl = document.getElementById('sort');
-    if (sortEl) sortEl.addEventListener('change', () => { state.sort = sortEl.value; syncUrl(); render(); });
+    if (sortEl) sortEl.addEventListener('change', () => { state.sort = sortEl.value; state.page = 1; syncUrl(); render(); });
     const form = SN.qs('.search-bar-lg');
     if (form) form.addEventListener('submit', (e) => {
       e.preventDefault();
       const q = form.querySelector('input').value.trim();
       const t = form.querySelector('select').value;
       location.href = 'search.html?q=' + encodeURIComponent(q) + '&type=' + t;
+    });
+    SN.bindPagination((nextPage) => {
+      if (nextPage < 1 || nextPage === page) return;
+      state.page = nextPage;
+      syncUrl();
+      render();
+      const target = document.querySelector('.result-head');
+      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
   }
 

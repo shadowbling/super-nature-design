@@ -234,6 +234,11 @@
     if (!SN.auth.isLoggedIn()) { document.getElementById('main').innerHTML = SN.auth.gate('登录后修改设置', '该页面包含账号相关内容，登录后即可查看和操作。'); return; }
     const me = SN.auth.user();
     const privacy = (me && me.privacy) || {};
+    const preferences = (me && me.preferences) || {};
+    const notifications = preferences.notifications || {};
+    const readingPrefs = preferences.reading || {};
+    const readingSize = readingPrefs.fontSize || 'normal';
+    const readingSerif = readingPrefs.serif !== false;
     const main = document.getElementById('main');
     main.innerHTML = `
       <section class="page-head">
@@ -246,13 +251,12 @@
         <div>
           <section class="settings-section" id="account">
             <h2>账号资料</h2><p class="sub">这些信息会显示在你的个人主页与文章作者栏。</p>
-            <div class="row" style="gap:18px;margin-bottom:22px">${SN.avatar(me.name, me.color || 'c1', 'lg')}<div><button class="btn btn--ghost btn--sm" type="button">更换头像</button><p class="tiny muted" style="margin-top:6px">支持 JPG / PNG，建议 400×400。</p></div></div>
+            <div class="row" style="gap:18px;margin-bottom:22px">${SN.avatar(me.name, me.color || 'c1', 'lg')}<div><p class="tiny muted" style="margin:0">头像使用昵称首字生成；如需更换，请先修改昵称。</p></div></div>
             <div class="form-grid">
               <div class="field"><label>昵称</label><input class="input" id="set-nickname" value="${SN.esc(me.name)}"></div>
               <div class="field"><label>用户名 / Handle</label><input class="input" value="${SN.esc(me.handle || '')}" disabled><span class="hint">用于个人主页地址；当前版本暂不支持修改 Handle。</span></div>
               <div class="field full"><label>个人简介</label><textarea class="textarea" id="set-bio">${SN.esc(me.bio || '')}</textarea></div>
               <div class="field"><label>安全邮箱</label><div class="row-between" style="gap:10px;align-items:center;min-height:38px"><div style="min-width:0"><strong style="overflow-wrap:anywhere">${me.email ? SN.esc(me.email) : '未绑定'}</strong>${me.email ? ` <span class="badge ${me.emailVerifiedAt ? 'badge--pine' : 'badge--gold'}">${me.emailVerifiedAt ? '已验证' : '未验证'}</span>` : ''}</div><button class="btn btn--ghost btn--sm" type="button" data-verify-email>${me.email ? (me.emailVerifiedAt ? '修改邮箱' : '验证邮箱') : '绑定邮箱'}</button></div><span class="hint">仅用于登录、找回密码与安全通知，不公开展示。</span></div>
-              <div class="field"><label>常用分区</label><select class="select"><option>A 区 · 严肃文献</option><option>C 区 · 设定分享</option><option>B 区 · 指点江山</option></select></div>
             </div>
           </section>
 
@@ -262,9 +266,8 @@
               <label class="check"><input type="checkbox" id="set-public-profile" ${privacy.hide_profile ? '' : 'checked'}>公开个人主页（所有人可见你的文章与身份）</label>
               <label class="check"><input type="checkbox" id="set-public-favorites" ${privacy.show_favorites === false ? '' : 'checked'}>公开收藏夹（关闭后仅自己可见）</label>
               <label class="check"><input type="checkbox" id="set-public-following" ${privacy.show_following === false ? '' : 'checked'}>公开订阅 / 关注列表（关闭后他人无法查看你关注的人）</label>
-              <label class="check"><input type="checkbox" checked>记录浏览历史（保留 90 天，可随时清空）</label>
-              <label class="check"><input type="checkbox" checked>允许其他用户给我发私信</label>
-              <label class="check"><input type="checkbox">在作者栏显示“最近活跃”状态</label>
+              <label class="check"><input type="checkbox" id="set-record-history" ${privacy.record_history === false ? '' : 'checked'}>记录浏览历史（可随时清空）</label>
+              <label class="check"><input type="checkbox" id="set-allow-dm" ${privacy.allow_dm === false ? '' : 'checked'}>允许其他用户给我发私信</label>
             </div>
           </section>
 
@@ -274,24 +277,19 @@
           </section>
 
           <section class="settings-section" id="reading">
-            <h2>阅读偏好</h2><p class="sub">只影响你自己的阅读页。</p>
+            <h2>阅读偏好</h2><p class="sub">只影响你登录后阅读文章时的字号与字体。</p>
             <div class="form-grid">
-              <div class="field"><label>正文字号</label><div class="radio-row"><label class="radio-pill"><input type="radio" name="size">小</label><label class="radio-pill"><input type="radio" name="size" checked>标准</label><label class="radio-pill"><input type="radio" name="size">大</label></div></div>
-              <div class="field"><label>默认排序</label><select class="select"><option>按热度</option><option>按时间</option><option>按评分</option></select></div>
-              <div class="field"><label>正文衬线</label><div class="radio-row"><label class="radio-pill"><input type="radio" name="serif" checked>宋体</label><label class="radio-pill"><input type="radio" name="serif">黑体</label></div></div>
-              <div class="field"><label>自动展开全文</label><label class="check" style="margin-top:8px"><input type="checkbox">登录后自动展开（访客仍需登录）</label></div>
+              <div class="field"><label>正文字号</label><div class="radio-row"><label class="radio-pill"><input type="radio" name="reading-size" value="small" ${readingSize === 'small' ? 'checked' : ''}>小</label><label class="radio-pill"><input type="radio" name="reading-size" value="normal" ${readingSize === 'normal' ? 'checked' : ''}>标准</label><label class="radio-pill"><input type="radio" name="reading-size" value="large" ${readingSize === 'large' ? 'checked' : ''}>大</label></div></div>
+              <div class="field"><label>正文衬线</label><div class="radio-row"><label class="radio-pill"><input type="radio" name="reading-serif" value="serif" ${readingSerif ? 'checked' : ''}>宋体</label><label class="radio-pill"><input type="radio" name="reading-serif" value="sans" ${readingSerif ? '' : 'checked'}>黑体</label></div></div>
             </div>
           </section>
 
           <section class="settings-section" id="notifications">
-            <h2>通知</h2><p class="sub">站内通知始终保留；以下选项控制是否额外提醒。</p>
+            <h2>邮件通知</h2><p class="sub">站内通知始终保留；以下邮件类别可单独关闭。账号安全与邮箱验证邮件始终发送。</p>
             <div class="stack" style="gap:14px">
-              <label class="check"><input type="checkbox" checked>文章审核结果</label>
-              <label class="check"><input type="checkbox" checked>评论与回复</label>
-              <label class="check"><input type="checkbox" checked>论战 @ 与回应</label>
-              <label class="check"><input type="checkbox" checked>季刊收录与征稿</label>
-              <label class="check"><input type="checkbox">评分预警与阈值触发</label>
-              <label class="check"><input type="checkbox">每周站点摘要邮件</label>
+              <label class="check"><input type="checkbox" id="set-notify-review" ${notifications.review === false ? '' : 'checked'}>文章审核结果</label>
+              <label class="check"><input type="checkbox" id="set-notify-journal" ${notifications.journal === false ? '' : 'checked'}>季刊评审结果</label>
+              <label class="check"><input type="checkbox" id="set-notify-community" ${notifications.community === false ? '' : 'checked'}>举报、申诉与社区处置结果</label>
             </div>
           </section>
 
@@ -352,7 +350,20 @@
         privacy: {
           hide_profile: !(document.getElementById('set-public-profile')?.checked),
           show_favorites: !!document.getElementById('set-public-favorites')?.checked,
-          show_following: !!document.getElementById('set-public-following')?.checked
+          show_following: !!document.getElementById('set-public-following')?.checked,
+          record_history: !!document.getElementById('set-record-history')?.checked,
+          allow_dm: !!document.getElementById('set-allow-dm')?.checked
+        },
+        preferences: {
+          notifications: {
+            review: !!document.getElementById('set-notify-review')?.checked,
+            journal: !!document.getElementById('set-notify-journal')?.checked,
+            community: !!document.getElementById('set-notify-community')?.checked
+          },
+          reading: {
+            fontSize: (document.querySelector('input[name="reading-size"]:checked') || {}).value || 'normal',
+            serif: ((document.querySelector('input[name="reading-serif"]:checked') || {}).value || 'serif') === 'serif'
+          }
         }
       };
       try {

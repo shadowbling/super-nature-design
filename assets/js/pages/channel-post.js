@@ -35,22 +35,21 @@
       <div class="container channel-layout" style="padding-top:30px">
         <div>
           <article class="post-detail">
-            <div class="row" style="gap:9px"><span class="badge badge--gold">讨论热帖</span><span class="small muted">${post.date}</span></div>
+            <div class="row" style="gap:9px">${post.pinned ? '<span class="badge badge--gold">置顶帖</span>' : '<span class="badge badge--pine">频道帖</span>'}<span class="small muted">${post.date}</span></div>
             <h1>${SN.esc(post.title)}</h1>
-            <div class="article-byline" style="border-bottom:0;padding-bottom:16px">${SN.avatar(post.author.name, post.author.color)}<div class="who"><strong>${SN.esc(post.author.name)}</strong><span>频道 · 第 #${post.id.replace('p', '')} 号帖子</span></div><div class="meta"><span>${post.views} 浏览</span><span>${post.likes} 赞</span></div></div>
+            <div class="article-byline" style="border-bottom:0;padding-bottom:16px">${SN.avatar(post.author.name, post.author.color)}<div class="who"><strong><a href="${SN.authorHref(post.author)}" target="_blank" rel="noopener">${SN.esc(post.author.name)}</a></strong><span>频道 · 第 #${post.id.replace('p', '')} 号帖子</span></div><div class="meta"><span>${post.views} 浏览</span><span>${post.likes} 赞</span></div></div>
             <div class="post-body">${post.content.map((p) => `<p>${SN.esc(p)}</p>`).join('')}</div>
             ${post.linked ? (() => { const a = SN.article(post.linked); return a ? `<a class="post-link-card" href="${SN.articleHref(a)}" target="_blank" rel="noopener"><span class="no">${SN.esc(a.no)}</span><div><h4>${SN.esc(a.title)}</h4><div class="tiny muted">关联文章 · ${SN.zone(a.zone).name}</div></div><span style="margin-left:auto">${SN.icon('arrow')}</span></a>` : ''; })() : ''}
             <div class="article-actions" style="border-top:1px solid var(--rule);margin-top:22px">
               <button class="btn btn--ghost" data-like>${SN.icon('heart')} 赞 <span>${post.likes}</span></button>
-              <button class="btn btn--ghost" data-save>${SN.icon('bookmark')}收藏</button>
               <button class="btn btn--quiet" data-report>${SN.icon('flag')}举报</button>
-              <span class="grow"></span><span class="small muted">最后回复 ${post.date}</span>
+              <span class="grow"></span><span class="small muted">发布于 ${post.date}</span>
             </div>
           </article>
 
           <section class="comment-section">
             <div class="section-head"><div><p class="eyebrow">REPLIES</p><h2>回复 <span class="small muted" id="channel-comment-count" style="font-family:var(--sans);font-weight:400">${commentCount()}</span></h2></div><span class="small muted">按时间排序</span></div>
-            <div class="comment-form">${SN.avatar(SN.auth.user() ? SN.auth.user().name : '访客', SN.auth.user() ? SN.auth.user().color : 'c1')}<div style="flex:1"><textarea class="textarea" id="channel-reply-input" placeholder="回复这个帖子…"></textarea><div class="cf-foot"><span class="tiny muted">请针对内容，不要针对人。发布前会做 AI 敏感词检测。</span><button class="btn btn--sm" data-reply>发表回复</button></div></div></div>
+            <div class="comment-form">${SN.avatar(SN.auth.user() ? SN.auth.user().name : '访客', SN.auth.user() ? SN.auth.user().color : 'c1')}<div style="flex:1"><textarea class="textarea" id="channel-reply-input" placeholder="回复这个帖子…"></textarea><div class="cf-foot"><span class="tiny muted">请针对内容，不要针对人。</span><button class="btn btn--sm" data-reply>发表回复</button></div></div></div>
             <div id="channel-comments" style="margin-top:6px"></div>
           </section>
         </div>
@@ -86,10 +85,6 @@
       b.classList.toggle('is-on');
       SN.toast(b.classList.contains('is-on') ? '已点赞' : '已取消点赞');
     }));
-    SN.qsa('[data-save]').forEach((b) => b.addEventListener('click', () => {
-      b.classList.toggle('is-on');
-      SN.toast(b.classList.contains('is-on') ? '已收藏' : '已取消收藏');
-    }));
     SN.qsa('[data-report]').forEach((b) => b.addEventListener('click', () => SN.openReportModal({ targetType: 'post', targetId: post.id, label: post.title })));
 
     const replyBtn = SN.qs('[data-reply]');
@@ -105,7 +100,7 @@
           replyInput.value = '';
           commentsChanged();
           if (SN.mountComments) SN.mountComments('channel-comments', comments, commentsChanged, { type: 'post', id: post.id });
-          SN.toast('回复已发布 · AI 敏感词检测通过');
+          SN.toast('回复已发布');
         } catch (error) { SN.toast(error.message || '回复失败'); }
         return;
       }
@@ -114,7 +109,7 @@
       replyInput.value = '';
       commentsChanged();
       if (SN.mountComments) SN.mountComments('channel-comments', comments, commentsChanged, { type: 'post', id: post.id });
-      SN.toast('回复已发布 · AI 敏感词检测通过');
+      SN.toast('回复已发布');
     });
   };
 })();

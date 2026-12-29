@@ -2,7 +2,8 @@
   const SN = window.SN;
   const d = SN.data;
   const params = new URLSearchParams(location.search);
-  const REF = new Date('2026-12-13T23:59:59');
+  const REF = new Date();
+  const PAGE_SIZE = 8;
 
   const state = {
     zone: params.get('zone') || 'all',
@@ -14,7 +15,8 @@
     kw: params.get('kw') || '',
     author: params.get('author') || '',
     no: params.get('no') || '',
-    sort: params.get('sort') || 'latest'
+    sort: params.get('sort') || 'latest',
+    page: Math.max(1, parseInt(params.get('page') || '1', 10) || 1)
   };
 
   const base = d.articles.filter((a) => a.status !== '待审核' && a.status !== '锁定');
@@ -73,6 +75,7 @@
     if (state.author.trim()) q.set('author', state.author.trim());
     if (state.no.trim()) q.set('no', state.no.trim());
     if (state.sort !== 'latest') q.set('sort', state.sort);
+    if (state.page > 1) q.set('page', state.page);
     const s = q.toString();
     history.replaceState(null, '', 'library.html' + (s ? '?' + s : ''));
   }
@@ -120,6 +123,9 @@
 
   function render() {
     const list = filtered();
+    const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+    state.page = Math.min(Math.max(1, Number(state.page) || 1), totalPages);
+    const page = state.page;
     const current = state.zone === 'all' ? null : SN.zone(state.zone);
     const anyFilter = state.zone !== 'all' || state.tag !== 'all' || state.time !== 'all' || state.kind !== 'all' || state.score !== 'all' || state.journal === 'only' || state.kw.trim() || state.author.trim() || state.no.trim();
     const title = state.tag !== 'all' ? `题材 · ${state.tag}` : current ? current.key + ' 区 · ' + current.name : anyFilter ? '筛选出的文献' : '全部文献，按你的方式读。';
@@ -193,25 +199,28 @@
             </div>
           </div>
           ${activeChips()}
-          <div class="article-list" style="margin-top:14px">${list.slice(0, 8).map((a, i) => SN.articleRow(a, i + 1)).join('') || SN.empty('没有符合条件的文献', '清除一两个筛选条件，或换一个题材看看。')}</div>
-          ${SN.pagination(list.length, 1, Math.max(1, Math.ceil(list.length / 8)))}
+          <div class="article-list" style="margin-top:14px">${list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((a, i) => SN.articleRow(a, (page - 1) * PAGE_SIZE + i + 1)).join('') || SN.empty('没有符合条件的文献', '清除一两个筛选条件，或换一个题材看看。')}</div>
+          ${totalPages > 1 ? SN.pagination(list.length, page, totalPages) : ''}
         </div>
       </div>`;
 
     SN.qsa('[data-filter]').forEach((b) => b.addEventListener('click', () => {
       state[b.dataset.filter] = b.dataset.value;
+      state.page = 1;
       syncUrl();
       render();
     }));
     SN.qsa('[data-clear-filter]').forEach((b) => b.addEventListener('click', () => {
       const g = b.dataset.clearFilter;
       state[g] = ['kw', 'author', 'no'].includes(g) ? '' : 'all';
+      state.page = 1;
       syncUrl();
       render();
     }));
     SN.qsa('[data-clear-all]').forEach((b) => b.addEventListener('click', () => {
       state.zone = state.tag = state.time = state.kind = state.score = state.journal = 'all';
       state.kw = state.author = state.no = '';
+      state.page = 1;
       syncUrl();
       render();
     }));
@@ -223,6 +232,7 @@
         ['kw', 'author', 'no', 'zone', 'tag', 'time', 'kind', 'score', 'journal'].forEach((k) => {
           state[k] = String(fd.get(k) || '').trim();
         });
+        state.page = 1;
         syncUrl();
         render();
       });
@@ -230,12 +240,21 @@
       if (reset) reset.addEventListener('click', () => {
         state.zone = state.tag = state.time = state.kind = state.score = state.journal = 'all';
         state.kw = state.author = state.no = '';
+        state.page = 1;
         syncUrl();
         render();
       });
     }
     const sortEl = document.getElementById('sort');
-    if (sortEl) sortEl.addEventListener('change', () => { state.sort = sortEl.value; syncUrl(); render(); });
+    if (sortEl) sortEl.addEventListener('change', () => { state.sort = sortEl.value; state.page = 1; syncUrl(); render(); });
+    SN.bindPagination((nextPage) => {
+      if (nextPage < 1 || nextPage === page) return;
+      state.page = nextPage;
+      syncUrl();
+      render();
+      const target = document.querySelector('.result-head');
+      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
   }
 
   window.SN_PAGE = render;

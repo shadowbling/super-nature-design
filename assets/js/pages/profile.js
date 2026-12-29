@@ -143,7 +143,7 @@
           <a class="stat-cell is-link" href="#profile-body"><b>${worksCount}</b><span>篇文献</span></a>
           <button class="stat-cell is-link" type="button" data-jump-tab="identities"><b>${ids.length}</b><span>个身份</span></button>
           <a class="stat-cell is-link" href="connections.html?tab=followers&id=${encodeURIComponent(user.id)}"><b>${SN.num(followers)}</b><span>关注者 / 观众</span></a>
-          <button class="stat-cell is-link" type="button" data-profile-likers><b>${SN.num(likes)}</b><span>累计获赞</span></button>
+          <div class="stat-cell"><b>${SN.num(likes)}</b><span>累计获赞</span></div>
         </div>
 
         <div class="profile-grid">
@@ -188,9 +188,6 @@
         b.disabled = true;
         SN.toast('已拉黑 ' + user.name);
       });
-    }));
-    SN.qsa('[data-profile-likers]').forEach((b) => b.addEventListener('click', () => {
-      SN.openPeopleModal('最近点赞的人', '这里汇总了给 ' + SN.esc(user.name) + ' 的文章点赞的读者（示例 8 位）。', SN.allPeople().slice(0, 8).map((p) => p.id));
     }));
     SN.qsa('[data-decor]').forEach((b) => b.addEventListener('click', openDecor));
   }

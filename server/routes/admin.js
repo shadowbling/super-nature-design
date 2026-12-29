@@ -592,16 +592,24 @@ function mergeDuplicateAccounts(admin, source, target, reason, ctx) {
 }
 
 function adminBootstrap(admin) {
-  const queueRows = db.prepare(`SELECT a.*, i.name AS author_name, i.kind AS author_kind, u.id AS author_user_id
+  const queueRows = db.prepare(`SELECT a.*, i.name AS author_name, i.kind AS author_kind, u.id AS author_user_id,
+      f.id AS file_id, f.original_name AS file_name, f.mime AS file_mime, f.size AS file_size
     FROM articles a JOIN identities i ON i.id=a.author_identity_id LEFT JOIN users u ON u.id=i.owner_id
+    LEFT JOIN files f ON f.id=a.source_file_id AND f.deleted_at IS NULL
     WHERE a.status='pending' AND a.deleted_at IS NULL ORDER BY a.created_at ASC`).all();
   const queue = queueRows.map((a) => {
     const tags = db.prepare('SELECT t.name FROM article_tags at JOIN tags t ON t.id=at.tag_id WHERE at.article_id=? ORDER BY at.position').all(a.id).map((x) => x.name);
+    const cited = db.prepare(`SELECT r.target_article_id, target.article_no, target.title
+      FROM article_references r LEFT JOIN articles target ON target.id=r.target_article_id
+      WHERE r.article_id=?`).all(a.id);
     return {
       id: a.id, no: a.article_no, title: a.title, zone: a.zone, author: a.author_name || '佚名',
       authorUserId: a.author_user_id, kind: a.author_kind === 'virtual' ? '虚拟' : '本尊',
       time: relativeTime(a.created_at), createdAt: a.created_at, words: a.word_count, tags,
-      abstract: a.abstract, status: '待审核'
+      abstract: a.abstract, body: parseJson(a.body_json, []), original: !!a.is_original,
+      sourceUrl: a.source_url || null, cited,
+      file: a.file_id ? { id: a.file_id, name: a.file_name || '', mime: a.file_mime || '', size: Number(a.file_size) || 0 } : null,
+      status: '待审核'
     };
   });
   const users = db.prepare(`SELECT u.*, (SELECT COUNT(*) FROM identities i WHERE i.owner_id=u.id AND i.deleted_at IS NULL) AS identity_count,
@@ -724,7 +732,7 @@ function adminBootstrap(admin) {
     metrics: { pending: pendingCount, today: todayCount, reports: openReports, active: activeUsers, pendingDelta: '—', todayDelta: '—', reportsDelta: '—', activeDelta: '—' },
     systemInfo: {
       uptime: '—', version: 'v4-api', status: '运行正常',
-      lastUpdate: fmtDateTime(nowIso()), nextJob: '自动评分判定：每小时',
+      lastUpdate: fmtDateTime(nowIso()), nextJob: '有效票变化时实时更新',
       modules: '审核队列 / 审计日志 / 评分判定 / 消息触达 / 季刊收稿'
     },
     systemUpdates: [
@@ -847,6 +855,38 @@ function register(router) {
       addAudit(admin, '重置管理员密码', 'admin', target.id, target.display_name, null, null, null, ctx.req);
     });
     return sendJson(ctx.res, 200, { ok: true });
+  });
+
+  router.add('GET', '/api/admin/articles/:id', async (ctx) => {
+    const admin = requireAdmin(ctx.req);
+    const perms = adminPermissions(admin);
+    if (!(admin.role_id === 'role_super' || perms.includes('*') || perms.includes('content.read') || perms.includes('content.write'))) {
+      throw new AppError(403, 'forbidden', '当前管理员没有权限查看文章详情');
+    }
+    const row = db.prepare(`SELECT a.*, i.name AS author_name, i.kind AS author_kind, i.owner_id AS author_owner_id,
+        u.nickname AS owner_name, f.id AS file_id, f.original_name AS file_name, f.mime AS file_mime, f.size AS file_size
+      FROM articles a JOIN identities i ON i.id=a.author_identity_id
+      LEFT JOIN users u ON u.id=i.owner_id
+      LEFT JOIN files f ON f.id=a.source_file_id AND f.deleted_at IS NULL
+      WHERE (a.id=? OR a.article_no=?) AND a.deleted_at IS NULL`).get(ctx.params.id, ctx.params.id);
+    if (!row) throw new AppError(404, 'article_not_found', '文章不存在');
+    const tags = db.prepare('SELECT t.name FROM article_tags at JOIN tags t ON t.id=at.tag_id WHERE at.article_id=? ORDER BY at.position').all(row.id).map((x) => x.name);
+    const cited = db.prepare(`SELECT r.target_article_id, target.article_no, target.title
+      FROM article_references r LEFT JOIN articles target ON target.id=r.target_article_id
+      WHERE r.article_id=?`).all(row.id);
+    const journal = row.journal_id ? db.prepare('SELECT season FROM journals WHERE id=?').get(row.journal_id) : null;
+    return sendJson(ctx.res, 200, {
+      article: {
+        id: row.id, no: row.article_no, title: row.title, subtitle: row.subtitle, abstract: row.abstract,
+        zone: row.zone, status: articleUiStatus(row), statusKey: row.status, qualityState: row.quality_state,
+        author: { id: row.author_owner_id, name: row.author_name || row.owner_name || '佚名', kind: row.author_kind || 'self' },
+        tags, body: parseJson(row.body_json, []), cited, reviewNote: row.review_note || '', journal: journal ? journal.season : null,
+        original: !!row.is_original, sourceUrl: row.source_url || null, download: !!row.download_allowed,
+        views: Number(row.views) || 0, up: Number(row.up_count) || 0, down: Number(row.down_count) || 0, comments: Number(row.comment_count) || 0,
+        date: fmtDate(row.published_at || row.created_at), createdAt: row.created_at, updatedAt: row.updated_at,
+        file: row.file_id ? { id: row.file_id, name: row.file_name || '', mime: row.file_mime || '', size: Number(row.file_size) || 0 } : null
+      }
+    });
   });
 
   router.add('POST', '/api/admin/articles/:id/review', async (ctx) => {

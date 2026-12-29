@@ -3,7 +3,7 @@
 const { db, nowIso, randomId, transaction } = require('../db');
 const { AppError, requireString, optionalString, sendJson, readJsonBody } = require('../http');
 const { requireUser, requireWriter, currentUser } = require('../auth');
-const { buildSnapshot, fmtDateTime, fmtShortDate } = require('../domain');
+const { buildSnapshot, fmtDateTime, fmtShortDate, parseJson } = require('../domain');
 
 function register(router) {
   router.add('GET', '/api/notifications', async (ctx) => {
@@ -46,8 +46,9 @@ function register(router) {
     const body = await readJsonBody(ctx.req);
     const recipientId = ctx.params.userId;
     if (recipientId === user.id) throw new AppError(422, 'cannot_message_self', '不能给自己发送私信');
-    const recipient = db.prepare("SELECT id FROM users WHERE id=? AND deleted_at IS NULL AND status NOT IN ('banned','deleted')").get(recipientId);
+    const recipient = db.prepare("SELECT id, privacy_json FROM users WHERE id=? AND deleted_at IS NULL AND status NOT IN ('banned','deleted')").get(recipientId);
     if (!recipient) throw new AppError(404, 'user_not_found', '用户不存在');
+    if (parseJson(recipient.privacy_json, {}).allow_dm === false) throw new AppError(403, 'dm_disabled', '对方已关闭私信接收');
     const blocked = db.prepare('SELECT 1 FROM blocks WHERE user_id=? AND blocked_user_id=?').get(recipientId, user.id);
     if (blocked) throw new AppError(403, 'blocked', '对方已设置不能接收你的私信');
     const senderBlocked = db.prepare('SELECT 1 FROM blocks WHERE user_id=? AND blocked_user_id=?').get(user.id, recipientId);

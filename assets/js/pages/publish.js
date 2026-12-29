@@ -10,6 +10,7 @@
   window.SN_PAGE = function () {
     if (!SN.auth.isLoggedIn()) { document.getElementById('main').innerHTML = SN.auth.gate('登录后投稿', '该页面包含账号相关内容，登录后即可查看和操作。'); return; }
     const me = SN.auth.user();
+    const call = d.currentCall;
     const identities = d.identities.filter((i) => i.owner === (me ? me.id : ''));
     const main = document.getElementById('main');
     main.innerHTML = `
@@ -35,7 +36,7 @@
           <div class="form-section">
             <div class="form-section__head"><span class="form-section__no">02</span><div><h2>关键词与正文</h2><p>关键词用于检索；正文请上传你自行排版的 PDF / Word / JPG。</p></div></div>
             <div class="field" style="margin-bottom:18px"><label>关键词 / Tag <span class="req">*</span></label><div class="row" id="tag-row" style="gap:6px;margin-bottom:6px">${(editArticle ? editArticle.tags : []).map((t) => `<span class="chip is-active" data-tag>${SN.esc(t)} <button type="button" style="border:0;background:none;color:inherit;padding:0;font-size:12px">×</button></span>`).join('')}</div><input class="input" id="tag-input" placeholder="输入后按回车添加，例如：叙事学"><span class="hint">最多 6 个；建议 2–4 个。</span></div>
-            <div class="field"><label>正文文件 <span class="req">*</span></label><label class="upload-box" for="file-input"><span class="ico">↥</span><strong>点击上传，或把文件拖到这里</strong><span>支持 PDF、DOCX、JPG；单文件不超过 25MB。<br>网站会扫描并直接输出内容，尽量保留你的版式与图像。</span><input id="file-input" type="file" accept=".pdf,.doc,.docx,.jpg,.jpeg" hidden></label><div class="row small muted" id="file-note" style="margin-top:8px"><span>${editArticle ? '当前文件：原稿.pdf（修改后可替换）' : '尚未选择文件'}</span><span>·</span><span>默认带站点水印，作者可设置是否允许下载源文件</span></div></div>
+            <div class="field"><label>正文文件 <span class="req">*</span></label><label class="upload-box" for="file-input"><span class="ico">↥</span><strong>点击上传，或把文件拖到这里</strong><span>支持 PDF、DOCX、JPG；单文件不超过 25MB。<br>网站会扫描并直接输出内容，尽量保留你的版式与图像。</span><input id="file-input" type="file" accept=".pdf,.doc,.docx,.jpg,.jpeg" hidden></label><div class="row small muted" id="file-note" style="margin-top:8px"><span>${editArticle ? '当前文件：已上传（修改后可替换）' : '尚未选择文件'}</span><span>·</span><span>默认不允许下载源文件，可在发布设置中开启</span></div></div>
           </div>
 
           <div class="form-section">
@@ -56,14 +57,13 @@
           <div class="form-section">
             <div class="form-section__head"><span class="form-section__no">05</span><div><h2>论战与季刊</h2><p>论战与季刊应征都是可选项，不影响文章本身发布。</p></div></div>
             <div class="field" style="margin-bottom:18px"><label class="check"><input type="checkbox" id="debate-check"${isDebate ? ' checked' : ''}>本文是 @ 某篇文章的论战</label><div id="debate-field" ${isDebate ? '' : 'hidden'} style="margin-top:10px"><input class="input" id="debate-target" placeholder="输入目标文章编号，如 SN-B-20261210-4T8R" value="${SN.esc(target)}"><span class="hint">只允许输入文章编号；被 @ 的文章已删除或隐藏时，发布页会提醒你。</span></div></div>
-            <div class="field"><label class="check"><input type="checkbox" id="journal-check">应征本期季刊「传承与误读」</label><span class="hint">季刊收录与常规审核相互独立；文章通过常规审核后，才会进入季刊评审。</span></div>
+            <div class="field"><label class="check"><input type="checkbox" id="journal-check"${call ? '' : ' disabled'}>${call ? `应征本期季刊「${SN.esc(call.theme)}」` : '当前没有征稿中的季刊'}</label><span class="hint">季刊收录与常规审核相互独立；文章通过常规审核后，才会进入季刊评审。</span></div>
           </div>
 
           <div class="form-section">
-            <div class="form-section__head"><span class="form-section__no">06</span><div><h2>发布设置</h2><p>默认带水印、不允许下载源文件；作者可自行调整。</p></div></div>
+            <div class="form-section__head"><span class="form-section__no">06</span><div><h2>发布设置</h2><p>默认不允许下载源文件；作者可自行调整。</p></div></div>
             <div class="form-grid">
               <div class="field"><label class="check"><input type="checkbox" id="download-check">允许下载源文件</label><span class="hint">开启后，读者可在阅读页下载你上传的原稿。</span></div>
-              <div class="field"><label class="check"><input type="checkbox" checked disabled>添加站点水印</label><span class="hint">默认开启；水印允许去除，但需保留来源说明。</span></div>
             </div>
           </div>
 
@@ -87,11 +87,9 @@
           </div>
           <div class="panel" style="margin-top:14px">
             <p class="eyebrow">CURRENT CALL</p>
-            <h3 style="font-size:20px;margin-bottom:6px">2027 春季刊<br>「传承与误读」</h3>
-            <p class="small muted" style="line-height:1.75;margin-bottom:12px">截止 2027.01.20 · 已收到 186 篇应征</p>
-            <a class="text-link" href="journals.html">查看征稿要求 ${SN.icon('arrow')}</a>
+            ${call ? `<h3 style="font-size:20px;margin-bottom:6px">${SN.esc(call.season)}<br>「${SN.esc(call.theme)}」</h3><p class="small muted" style="line-height:1.75;margin-bottom:12px">${call.deadline ? '截止 ' + SN.esc(call.deadline.replace(/-/g, '.')) : '截止日期待定'} · 已收到 ${call.submitted} 篇应征</p><a class="text-link" href="journals.html">查看征稿要求 ${SN.icon('arrow')}</a>` : `<h3 style="font-size:20px;margin-bottom:6px">本期征稿暂未开启</h3><p class="small muted" style="line-height:1.75;margin-bottom:12px">编辑部正在准备下一期内容。</p><a class="text-link" href="journals.html">查看往期季刊 ${SN.icon('arrow')}</a>`}
           </div>
-          <div class="notice" style="margin-top:14px">审核通常需要 1–3 个工作日。A 区为双审，可能更久；被拒后可以选择降区至 B 区。</div>
+          <div class="notice" style="margin-top:14px">投稿会进入编辑审核队列；处理结果会通过站内通知与已验证邮箱发送。被拒后可以选择降区至 B 区。</div>
         </aside>
       </div>`;
 
@@ -162,7 +160,7 @@
         if (self) identity.value = self.value;
         SN.toast('A 区仅允许本尊身份，已切换到本尊');
       }
-      if (z === 'A') identityHint.textContent = 'A 区仅允许本尊身份；审核为双审。';
+      if (z === 'A') identityHint.textContent = 'A 区仅允许本尊身份；审核要求更严格。';
       else if (z === 'B') identityHint.textContent = 'B 区允许本尊或虚拟身份；A 区未通过的文章可降区至此。';
       else if (z === 'C') identityHint.textContent = 'C 区允许本尊或虚拟身份，支持设定集与假文献格式。';
       else if (z === 'D') identityHint.textContent = 'D 区为论战：所用身份类别必须与目标文章作者一致。';
@@ -272,13 +270,13 @@
       if (!editing && !selectedFile) { SN.toast('请先上传正文文件（PDF / DOCX / JPG）'); return; }
       if (selectedFile && selectedFile.size > 25 * 1024 * 1024) { SN.toast('正文文件不能超过 25MB'); return; }
       SN.openModal(`<h2>确认发布？</h2><p class="m-sub">发布后文章会进入 ${zone} 区审核队列。${editing ? '修改后的文章会先隐藏，审核通过后重新显示。' : ''}</p>
-        <dl class="data-list"><div class="data-row"><dt>标题</dt><dd>${SN.esc(title)}</dd></div><div class="data-row"><dt>分区</dt><dd>${SN.zone(zone).key} · ${SN.zone(zone).name}</dd></div><div class="data-row"><dt>身份</dt><dd>${SN.esc(identityName)}</dd></div>${jointSelections.length ? `<div class="data-row"><dt>联合投稿</dt><dd>${jointSelections.map((s) => `${SN.esc(s.name)}（${s.owner === (currentUser && currentUser.id) ? '自动接受' : '待邀请'}）`).join('、')}</dd></div>` : ''}<div class="data-row"><dt>类型</dt><dd>${isDebateNow ? '论战文章' : '普通文章'}</dd></div><div class="data-row"><dt>季刊</dt><dd>${document.getElementById('journal-check').checked ? '应征 2027 春季刊' : '不应征'}</dd></div></dl>
+        <dl class="data-list"><div class="data-row"><dt>标题</dt><dd>${SN.esc(title)}</dd></div><div class="data-row"><dt>分区</dt><dd>${SN.zone(zone).key} · ${SN.zone(zone).name}</dd></div><div class="data-row"><dt>身份</dt><dd>${SN.esc(identityName)}</dd></div>${jointSelections.length ? `<div class="data-row"><dt>联合投稿</dt><dd>${jointSelections.map((s) => `${SN.esc(s.name)}（${s.owner === (currentUser && currentUser.id) ? '自动接受' : '待邀请'}）`).join('、')}</dd></div>` : ''}<div class="data-row"><dt>类型</dt><dd>${isDebateNow ? '论战文章' : '普通文章'}</dd></div><div class="data-row"><dt>季刊</dt><dd>${document.getElementById('journal-check').checked && call ? '应征 ' + SN.esc(call.season) : '不应征'}</dd></div></dl>
         <div class="row" style="justify-content:flex-end;margin-top:20px"><button class="btn btn--ghost" data-close>再检查一下</button><button class="btn btn--accent" data-confirm-publish>确认发布</button></div>`);
       const confirm = SN.qs('[data-confirm-publish]');
       if (confirm) confirm.addEventListener('click', async () => {
         if (!SN.apiMode) {
           SN.closeModal();
-          SN.toast(editing ? '修改已提交审核，预计 1–3 个工作日' : '已提交审核，预计 1–3 个工作日');
+          SN.toast(editing ? '修改稿已提交审核' : '已提交审核');
           return;
         }
         confirm.disabled = true;
@@ -322,7 +320,7 @@
             SN.openModal(`<p class="eyebrow">JOINT SUBMISSION</p><h2>文章已提交，部分邀请未发送</h2><p class="m-sub">你可以在稍后的修改页面重新添加这些身份。</p><div class="notice" style="line-height:1.8">${jointFailures.map((x) => SN.esc(x)).join('<br>')}</div><div class="row" style="justify-content:flex-end;margin-top:18px"><a class="btn btn--accent" href="article.html?id=${encodeURIComponent(targetId)}">查看文章</a></div>`);
             return;
           }
-          SN.toast(jointSelections.length ? '文章已提交，联合投稿身份已处理' : (editing ? '修改稿已重新提交审核' : '已提交审核，预计 1–3 个工作日'));
+          SN.toast(jointSelections.length ? '文章已提交，联合投稿身份已处理' : (editing ? '修改稿已重新提交审核' : '已提交审核'));
           setTimeout(() => { location.href = 'article.html?id=' + encodeURIComponent(targetId); }, 500);
         } catch (error) {
           confirm.disabled = false;

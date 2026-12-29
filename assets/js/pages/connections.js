@@ -1,4 +1,4 @@
-﻿(function () {
+(function () {
   const SN = window.SN;
   const params = new URLSearchParams(location.search);
   const meId = SN.auth.currentUserId();
@@ -111,7 +111,7 @@
         <aside class="connections-side">
           <button class="${tab === 'followers' ? 'is-active' : ''}" type="button" data-tab="followers"><span>${self ? '关注者 / 观众' : 'TA 的关注者'}</span><span class="n">${SN.num(target.followers || 0)}</span></button>
           <button class="${tab === 'following' ? 'is-active' : ''}" type="button" data-tab="following"><span>${self ? '我的关注' : 'TA 的关注'}</span><span class="n">${SN.num(target.following || 0)}</span></button>
-          <div class="filter-note" style="margin-top:16px"><b>关于列表</b><br>列表按最近关注时间排序，仅展示本站注册用户。关注者 / 观众总数包含原型阶段导入的历史基数，因此总数可能大于此处列出的注册用户数。</div>
+          <div class="filter-note" style="margin-top:16px"><b>关于列表</b><br>列表按最近关注时间排序，仅展示本站注册用户。关注者 / 观众总数包含建站初期导入的历史数据，因此总数可能大于此处列出的注册用户数。</div>
           <div class="filter-note" style="margin-top:10px"><b>隐私设置</b><br>如果用户隐藏主页，将无法进入此页；如果关闭“公开订阅 / 关注列表”，他人无法查看“关注”列表。</div>
         </aside>
         <section class="connections-panel">

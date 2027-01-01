@@ -1,59 +1,40 @@
-# 数据兼容与后续数据库迁移说明
+# 数据兼容说明
 
-> 当前仓库已经接入真实后端（`server/`，SQLite）。`assets/js/store.js` 现在优先使用 `/api/bootstrap` 和 API 写入；只有当 API 不可用（例如 GitHub Pages 设计镜像）时才退回 `localStorage`。本说明保留用于解释本地回退层的来源、迁移约束与真实表映射。
+本版本用 MySQL 替换旧站 SQLite，数据库结构与旧站 `server/schema.sql` 保持一一对应，所有旧数据原样迁移。
 
-## 本地回退数据层（GitHub Pages / API 不可用时）
+## 表结构
 
-- 存储键：`sn_super_nature_state_v1`
-- 入口：`window.SN.store`
-- 版本字段：`schemaVersion`（当前为 `1`）
-- 导出当前状态：`SN.store.exportState()`（调试 / 迁移测试用）
-- 主要集合：
-  - `favorites`：文章 ID 数组
-  - `follows`：用户 ID 数组
-  - `blocks`：用户 ID 数组
-  - `reactions`：`{ [articleId]: { me: 'up' | 'down' | null, up, down } }`
-  - `comments`：`{ 'article:a1': [...], 'channel:p1': [...] }`
-  - `callSubmissions`：已应征的文章 ID 数组
-  - `identities`：当前身份完整快照（修改 / 新增 / 删除后写入）
-  - `articleAuthors`：`{ [articleId]: 作者显示名 }`（身份改名后的文章署名覆盖）
-  - `articleAuthors` 和 `identities` 是原型为了方便做的快照，**不是最终数据库形态**。
+- 共 47 张表：旧站 46 张业务表 + 新表 `upload_sessions`（分片上传会话）。
+- 主键、ID 前缀、唯一约束、外键约束与旧结构一致；字符集统一为 `utf8mb4`。
+- 旧库以 TEXT/VARCHAR 保存的 ISO 时间字符串继续用字符串保存，不做时区换算，读写行为与旧站一致。
+- JSON 字段（如 `articles.body_json`、审计前后快照等）保存为 LONGTEXT 文本，由应用序列化/反序列化。
+- 枚举值仍为旧站使用的字符串（如 `published`、`pending`、`rejected`、`withdrawn`）。
 
-## 真实数据库映射（server/schema.sql）
+## 迁移
 
-| 原型集合 | 建议表 / 集合 | 关键约束 |
-| --- | --- | --- |
-| `reactions` | `article_reactions` | 唯一约束 `(user_id, article_id)`，一行表示一个用户的赞/踩；`up/down` 计数由这张表汇总，不要直接信任缓存数字 |
-| `favorites` | `favorites` | 唯一约束 `(user_id, article_id)`；收藏时间单独存 |
-| `follows` | `follows` | 唯一约束 `(follower_id, followee_id)`；互关由双向查询或关系表得到 |
-| `blocks` | `blocks` | 唯一约束 `(user_id, blocked_user_id)` |
-| `comments` | `comments` | 字段：`id`、`scope_type`、`scope_id`、`parent_id`、`author_id`、`content`、`created_at`、`ai_checked_at`；评论点赞单独建表 |
-| `callSubmissions` | `quarterly_submissions` | 唯一约束 `(issue_id, article_id)`；记录提交时间、状态 |
-| `identities` | `identities` | `id`、`owner_id`、`kind`、`name`、`desc`、`created_at`；文章通过 `author_identity_id` 关联，不要复制作者名字到文章行 |
-| `articleAuthors` | **废弃** | 迁移时把改名结果写回 `identities.name`，文章只保留 `author_identity_id`，显示名实时 join |
-| 登录状态 | 独立 auth/session 表 | 前台登录和后台管理员登录分开；不要和业务数据混在一个 key |
+`scripts/migrate-legacy.mjs` 从旧 SQLite 只读复制到 MySQL：
 
-## 后续修改时要注意
+1. 读取旧库所有表的列与行，按列名写入同名 MySQL 表；
+2. 批量插入（每批 100 行）；
+3. 复制旧上传目录（`--old-uploads`）到 `SN_UPLOAD_DIR`；
+4. 逐表比对源库与目标库行数，不一致即报错退出。
 
-1. **先加版本迁移，再改字段。** 修改 `store.js` 的 `schemaVersion` 时，在 `normalize` / `SN.store.migrate` 中写迁移逻辑；不要让旧版本 localStorage 静默变成空数据。
-2. **不要把 UI 状态写进本地数据。** 展开菜单、当前 tab、弹窗状态等只属于页面；`store.js` 只存跨页面需要的业务状态。
-3. **不要在真实后端继续使用 `up/down` 缓存字段作为源数据。** 点赞数是派生值；用 `article_reactions` 唯一约束 + 聚合查询，迁移时根据明细重算。
-4. **ID 必须稳定。** 身份、文章、用户 ID 迁移时不要复用或重排；当前原型使用 `u10086`、`i6`、`a5` 这类字符串 ID，后端应保留同样的稳定映射。
-5. **删除优先软删除。** 身份删除后，历史文章 / 引用仍可能引用旧 ID；真实后端建议 `deleted_at`，不要物理删除到文章引用失效。
-6. **时间、用户、内容字段分开。** 当前原型里的 `time: '刚刚'`、`author.name` 等展示字段要替换为时间戳和用户/身份外键。
-7. **迁移测试要覆盖：** 空 localStorage、旧版 v0、身份改名后文章署名、收藏/关注取消后刷新、评论回复与 AI 审核字段、后台管理员登录记录。
-8. **前台与后台隔离。** 后台管理员账号/登录记录目前也有自己的本地原型存储（`sn_admin_admins` / `sn_admin_logins`）与 `sessionStorage`；接入后端时请独立建管理员表、角色表、登录审计表，不要并入普通用户表。
-9. **当前实现：** 登录注册、身份增改删、投稿与文件上传、审核、评论与回复、点赞点踩、收藏、关注、拉黑、季刊应征、站内通知、私信、频道回复、举报均已接入真实 API；发布页在 API 模式下会先上传文件，再写入数据库并进入待审核队列。
+迁移不会改写旧 SQLite 文件。旧库与旧上传目录应保留到上线验证完成之后。
 
-## 快速验证
+## 兼容内容
 
-浏览器控制台：
+- 用户、管理员密码哈希（scrypt）直接沿用，旧账号无需重置密码；
+- 现有会话表结构沿用，但上线后建议让用户重新登录；
+- 文章编号、身份、评论、点赞、收藏、关注、举报、申诉、评分规则版本等数据均保留；
+- 旧文件记录中的 `stored_path` 与迁移后的上传目录结构一致，原文件可继续通过 `/api/files/:id/raw` 读取。
 
-```js
-SN.store.exportState()
-SN.store.getFavorites()
-SN.store.getFollows()
-SN.store.stats(SN.article('a1'))
-```
+## 行为差异
 
-执行后刷新页面，确认对应按钮和列表仍保持状态。迁移真实数据前，先用导出的 JSON 做一份回归 fixture，再逐版本验证。
+- 上传改为浏览器分片上传（4 MiB/片，上限 25 MiB），最终仍写入 `files` 与对应的年/月目录，`files` 表结构未变。
+- 旧站部分功能不提供新界面或新 API：私信会话（`conversations`、`conversation_members`、`messages`）、关注/拉黑（`follows`、`blocks`）、旧身份主页、旧管理后台的角色管理、站内信、季刊编辑。相关历史表数据仍在库中，未被删除。
+- 文章正文块类型沿用旧格式：`p`、`h2`、`quote`、`image`、`pdf`、`fig`，新版渲染器全部支持。
+- 原静态站 `.html` 链接由服务端 301 跳转到对应新路由，外部链接与搜索引擎旧收录不会直接 404。
+
+## 管理后台
+
+管理员账号沿用旧 `admins`/`admin_roles` 表。后台登录 Cookie 为 `sn_admin_sid`，与前台 `sn_sid` 分离。生产管理员口令沿用旧站保存的口令文件，不写入代码仓库。

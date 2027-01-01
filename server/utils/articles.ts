@@ -341,13 +341,15 @@ export async function articleDetail(idOrNo: string, viewer: any) {
     WHERE c.scope_type='article' AND c.scope_id=? AND c.status IN ('visible','folded') ORDER BY c.created_at ASC`, [row.id])
   const reactionRows = viewer ? await dbQuery<any>('SELECT comment_id, type FROM comment_reactions WHERE user_id=?', [viewer.id]) : []
   const reactionMap = new Map(reactionRows.map((r) => [r.comment_id, r.type]))
+  const ownedIdentityIds = viewer ? new Set((await dbQuery<any>('SELECT id FROM identities WHERE owner_id=?', [viewer.id])).map((i) => i.id)) : new Set<string>()
   const mapComment = (c: any, replies: any[] = []) => {
     const name = c.identity_deleted_at ? (c.identity_deleted_alias || ('佚名' + String(c.id).slice(-6).toUpperCase())) : (c.identity_name || c.author_name_snapshot || c.user_nickname || '佚名')
     return {
       id: c.id, name, avatar: c.identity_avatar || c.user_avatar || name.slice(0, 1), color: c.identity_color || c.user_color || 'c1',
       time: relativeTime(c.created_at), createdAt: c.created_at, text: c.content, content: c.content,
       likes: Number(c.like_count) || 0, dislikes: Number(c.dislike_count) || 0,
-      liked: reactionMap.get(c.id) === 'like', disliked: reactionMap.get(c.id) === 'dislike', status: c.status, replies
+      liked: reactionMap.get(c.id) === 'like', disliked: reactionMap.get(c.id) === 'dislike', status: c.status,
+      canDelete: !!viewer && (c.author_user_id === viewer.id || ownedIdentityIds.has(c.author_identity_id)), replies
     }
   }
   const byParent = new Map<string, any[]>()

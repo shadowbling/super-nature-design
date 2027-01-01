@@ -3,12 +3,14 @@ import { dbOne, nowIso, randomId, tx } from '../../../utils/db'
 import { apiError, requireString } from '../../../utils/http'
 import { requireWriter } from '../../../utils/auth'
 import { notifyUser } from '../../../utils/notifications'
+import { assertCleanContent } from '../../../utils/moderation'
 
 export default defineEventHandler(async (event) => {
   const user = await requireWriter(event)
   const id = String(getRouterParam(event, 'id') || '')
   const body = await readBody<any>(event)
   const content = requireString(body?.content ?? body?.text, '回复内容', 1, 2000)
+  assertCleanContent(content, '回复内容')
   const post = await dbOne<any>("SELECT * FROM posts WHERE id=? AND deleted_at IS NULL AND status IN ('published','locked')", [id])
   if (!post) throw apiError(404, '帖子不存在', 'post_not_found')
   if (post.locked) throw apiError(422, '该帖子已锁定，暂不能回复', 'post_locked')

@@ -20,6 +20,14 @@ async function submitComment() {
     commentText.value = ''; await refresh(); toast('回复已发布')
   } catch (e) { toast(errorMessage(e), 'error') } finally { posting.value = false }
 }
+async function deleteReply(c: any) {
+  if (!window.confirm('确定删除这条回复吗？')) return
+  try {
+    await $fetch(`/api/comments/${encodeURIComponent(c.id)}`, { method: 'DELETE' })
+    await refresh()
+    toast('回复已删除')
+  } catch (e) { toast(errorMessage(e), 'error') }
+}
 </script>
 
 <template>
@@ -36,11 +44,11 @@ async function submitComment() {
     </article>
     <section class="comment-section">
       <div class="section-head"><div><p class="eyebrow">DISCUSSION</p><h2>回复 <span class="small muted" style="font-family:var(--sans);font-weight:400">{{ comments.length }} 条</span></h2></div></div>
-      <div v-if="auth.user.value" class="comment-form"><SnAvatar :name="auth.user.value.name" :color="auth.user.value.color" /><div style="flex:1"><textarea v-model="commentText" class="textarea" placeholder="回复这个帖子…" /><div class="cf-foot"><span class="tiny muted">请友善讨论。</span><button class="btn btn--sm" type="button" :disabled="posting" @click="submitComment">{{ posting ? '发布中…' : '发表回复' }}</button></div></div></div>
+      <div v-if="auth.user.value" class="comment-form"><SnAvatar :name="auth.user.value.name" :color="auth.user.value.color" /><div style="flex:1"><textarea v-model="commentText" class="textarea" placeholder="写下你的回复…" /><div class="cf-foot"><span class="tiny muted">请友善讨论；不适宜发布的词语会被自动拦截。</span><button class="btn btn--sm" type="button" :disabled="posting" @click="submitComment">{{ posting ? '发布中…' : '发表回复' }}</button></div></div></div>
       <div v-else class="notice" style="margin-bottom:16px"><NuxtLink class="text-link" :to="{ path: '/login', query: { redirect: route.fullPath } }">登录</NuxtLink> 后可以回复。</div>
       <div class="comment-list">
         <template v-for="c in comments" :key="c.id">
-          <div class="comment"><SnAvatar :name="c.name" :color="c.color" /><div class="comment__body"><div class="comment__head"><strong>{{ c.name }}</strong><span class="m">{{ c.time }}</span></div><p class="comment__text">{{ c.text }}</p><div class="comment__acts"><span>赞 {{ c.likes }}</span><span>踩 {{ c.dislikes }}</span></div></div></div>
+          <div class="comment"><SnAvatar :name="c.name" :color="c.color" /><div class="comment__body"><div class="comment__head"><strong>{{ c.name }}</strong><span class="m">{{ c.time }}</span></div><p class="comment__text">{{ c.text }}</p><div class="comment__acts"><span>赞 {{ c.likes }}</span><span>踩 {{ c.dislikes }}</span><button v-if="c.canDelete" type="button" @click="deleteReply(c)">删除</button></div></div></div>
         </template>
         <p v-if="!comments.length" class="small muted">还没有回复。</p>
       </div>

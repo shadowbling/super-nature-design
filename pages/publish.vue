@@ -132,11 +132,29 @@ function discardDraft() {
   resetNewForm()
   nextTick(() => { draftReady.value = true })
 }
+function hasFileDrag(event: DragEvent) {
+  return !!event.dataTransfer?.files?.length || Array.from(event.dataTransfer?.types || []).includes('Files')
+}
+function preventFileDropNavigation(event: DragEvent) {
+  if (!hasFileDrag(event)) return
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
+}
+function onPageDrop(event: DragEvent) {
+  if (!hasFileDrag(event)) return
+  event.preventDefault()
+  const file = event.dataTransfer?.files?.[0]
+  if (file) uploadFile(file)
+}
 onMounted(() => {
   if (!editing.value) loadDraft()
   draftReady.value = true
+  window.addEventListener('dragover', preventFileDropNavigation)
+  window.addEventListener('drop', onPageDrop)
 })
 onBeforeUnmount(() => {
+  window.removeEventListener('dragover', preventFileDropNavigation)
+  window.removeEventListener('drop', onPageDrop)
   if (draftTimer) clearTimeout(draftTimer)
   if (saveTimer) clearTimeout(saveTimer)
   if (!saving.value) saveDraftNow()
@@ -170,13 +188,18 @@ function onFileChange(event: Event) {
   const file = input.files?.[0]
   if (file) uploadFile(file)
 }
-function onDrop(event: DragEvent) { const file = event.dataTransfer?.files?.[0]; if (file) uploadFile(file) }
+function onDrop(event: DragEvent) {
+  event.stopPropagation()
+  const file = event.dataTransfer?.files?.[0]
+  if (file) uploadFile(file)
+}
 async function uploadFile(file: File) {
   if (!file) return
+  if (upload.busy) { toast('文件正在上传，请稍候', 'warn'); return }
   const allowed = ['.pdf', '.docx', '.jpg', '.jpeg', '.png', '.txt', '.md']
   const ext = (file.name.match(/\.[^.]+$/) || [''])[0].toLowerCase()
-  if (!allowed.includes(ext)) { upload.error = '仅支持 PDF、DOCX、JPG、PNG、TXT、MD 文件'; upload.busy = false; return }
-  if (file.size > 25 * 1024 * 1024) { upload.error = '单个文件不能超过 25MB'; upload.busy = false; return }
+  if (!allowed.includes(ext)) { upload.error = '仅支持 PDF、DOCX、JPG、PNG、TXT、MD 文件'; upload.busy = false; toast(upload.error, 'warn'); return }
+  if (file.size > 25 * 1024 * 1024) { upload.error = '单个文件不能超过 25MB'; upload.busy = false; toast(upload.error, 'warn'); return }
   pendingFile = file
   upload.busy = true; upload.progress = 0; upload.error = ''; upload.done = false; upload.name = file.name; upload.size = file.size; upload.previewText = ''; upload.previewUrl = ''
   const mime = file.type || (ext === '.pdf' ? 'application/pdf' : ext === '.png' ? 'image/png' : ext === '.txt' || ext === '.md' ? 'text/plain' : 'application/octet-stream')
@@ -242,7 +265,8 @@ async function validateForm() {
   return true
 }
 async function submit() {
-  if (saving.value || upload.busy) return
+  if (saving.value) return
+  if (upload.busy) { toast('文件仍在上传，请稍候再提交', 'warn'); return }
   if (!(await validateForm())) { toast('请先修正标出的问题', 'warn'); return }
   saving.value = true
   try {
@@ -326,9 +350,9 @@ useHead(() => ({ title: (editing.value ? '修改稿件' : String(route.query.mod
         <div class="field" :class="{ 'has-error': errors.body }"><label for="pub-body">正文</label><textarea id="pub-body" v-model="form.body" class="textarea" rows="10" placeholder="直接粘贴正文。空行分段；以“## ”开头可生成小标题，以“> ”开头可生成引用。" @input="clearError('body')" /><span v-if="errors.body" class="field-error">{{ errors.body }}</span><span v-else class="hint">也可以直接上传文件，系统会解析可读文本；PDF 与图片会以附件块展示。</span></div>
         <div class="field" style="margin-top:18px">
           <label>正文文件</label>
-          <label class="upload-box" for="pub-file" :class="{ 'is-dragover': upload.busy }" @dragover.prevent @drop.prevent="onDrop">
+          <label class="upload-box" for="pub-file" :class="{ 'is-dragover': upload.busy }" @dragover.prevent @drop.prevent.stop="onDrop">
             <span class="ico">↥</span><strong>点击上传，或把文件拖到这里</strong>
-            <span>支持 PDF、DOCX、JPG、PNG、TXT、MD；单文件不超过 25MB。上传会分成 4MB 分片并显示进度。</span>
+            <span>支持 PDF、DOCX、JPG、PNG、TXT、MD；单文件不超过 25MB。也可以拖到本页面任意位置，上传会分成 4MB 分片并显示进度。</span>
             <input id="pub-file" type="file" hidden accept=".pdf,.docx,.jpg,.jpeg,.png,.txt,.md" @change="onFileChange">
           </label>
           <div v-if="upload.busy" class="upload-progress">
@@ -363,7 +387,7 @@ useHead(() => ({ title: (editing.value ? '修改稿件' : String(route.query.mod
 
       <div class="row" style="justify-content:flex-end;margin-top:20px">
         <NuxtLink class="btn btn--ghost" to="/manuscripts">取消</NuxtLink>
-        <button class="btn btn--accent" type="submit" :disabled="saving || upload.busy">{{ saving ? '提交中…' : editing ? '保存并重新送审' : '提交审核' }}</button>
+        <button class="btn btn--accent" type="submit" :disabled="saving">{{ saving ? '提交中…' : editing ? '保存并重新送审' : '提交审核' }}</button>
       </div>
     </form>
 

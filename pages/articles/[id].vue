@@ -87,6 +87,16 @@ async function reactComment(c: any, type: 'like' | 'dislike') {
     c.liked = res.liked; c.disliked = res.disliked; c.likes = res.likes; c.dislikes = res.dislikes
   } catch (e) { toast(errorMessage(e), 'error') }
 }
+async function deleteComment(c: any) {
+  const replies = Array.isArray(c.replies) && c.replies.length ? `这条评论下的 ${c.replies.length} 条回复也会一并删除。` : ''
+  if (!window.confirm(`确定删除这条评论吗？${replies}`)) return
+  try {
+    await $fetch(`/api/comments/${encodeURIComponent(c.id)}`, { method: 'DELETE' })
+    const fresh: any = await $fetch(`/api/articles/${encodeURIComponent(article.value.id)}`)
+    data.value = { ...(data.value || {}), article: fresh.article, rule: fresh.rule || rule.value }
+    toast('评论已删除')
+  } catch (e) { toast(errorMessage(e), 'error') }
+}
 async function copyCitation() {
   if (!article.value) return
   const a = article.value
@@ -103,7 +113,9 @@ async function submitReport() {
   try {
     await $fetch('/api/reports', { method: 'POST', body: { targetType: 'article', targetId: article.value.id, ...reportForm } })
     reportOpen.value = false
-    toast('举报已提交，编辑部会尽快处理')
+    reportForm.reasonText = ''
+    try { const session: any = await $fetch('/api/auth/session'); auth.unreadCount.value = Number(session?.unreadCount) || 0 } catch {}
+    toast('举报已提交，站内回执已发送')
   } catch (e) { toast(errorMessage(e), 'error') }
 }
 function authorHref(author: any) { return `/users/${author?.owner || author?.id || ''}` }
@@ -199,7 +211,7 @@ function authorHref(author: any) { return `/users/${author?.owner || author?.id 
             <SnAvatar :name="auth.user.value.name" :color="auth.user.value.color" />
             <div style="flex:1">
               <textarea v-model="commentText" class="textarea" placeholder="写下你的看法。引用他人观点时，请标注文章编号。" />
-              <div class="cf-foot"><span class="tiny muted">请友善讨论。引用他人观点时，请标注文章编号。</span><button class="btn btn--sm" type="button" :disabled="posting" @click="submitComment">{{ posting ? '发布中…' : '发表评论' }}</button></div>
+              <div class="cf-foot"><span class="tiny muted">请友善讨论；不适宜发布的词语会被自动拦截。引用他人观点时，请标注文章编号。</span><button class="btn btn--sm" type="button" :disabled="posting" @click="submitComment">{{ posting ? '发布中…' : '发表评论' }}</button></div>
             </div>
           </div>
           <div v-else class="notice" style="margin-bottom:16px"><NuxtLink class="text-link" :to="{ path: '/login', query: { redirect: route.fullPath } }">登录</NuxtLink> 后可以发表评论、参与评分与收藏。</div>
@@ -213,6 +225,7 @@ function authorHref(author: any) { return `/users/${author?.owner || author?.id 
                   <div class="comment__acts">
                     <button type="button" :class="{ 'is-on': c.liked }" @click="reactComment(c, 'like')">赞 {{ c.likes }}</button>
                     <button type="button" :class="{ 'is-on': c.disliked }" @click="reactComment(c, 'dislike')">踩 {{ c.dislikes }}</button>
+                    <button v-if="c.canDelete" type="button" @click="deleteComment(c)">删除</button>
                   </div>
                   <div v-for="r in (c.replies || [])" :key="r.id" class="comment comment--reply">
                     <SnAvatar :name="r.name" :color="r.color" size="sm" />
@@ -222,6 +235,7 @@ function authorHref(author: any) { return `/users/${author?.owner || author?.id 
                       <div class="comment__acts">
                         <button type="button" :class="{ 'is-on': r.liked }" @click="reactComment(r, 'like')">赞 {{ r.likes }}</button>
                         <button type="button" :class="{ 'is-on': r.disliked }" @click="reactComment(r, 'dislike')">踩 {{ r.dislikes }}</button>
+                        <button v-if="r.canDelete" type="button" @click="deleteComment(r)">删除</button>
                       </div>
                     </div>
                   </div>

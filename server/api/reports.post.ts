@@ -1,7 +1,8 @@
 import { defineEventHandler, readBody } from 'h3'
-import { dbOne, dbRun, nowIso, randomId } from '../utils/db'
+import { dbOne, nowIso, randomId, tx } from '../utils/db'
 import { requireUser } from '../utils/auth'
 import { apiError, oneOf, optionalString, optionalUrl } from '../utils/http'
+import { notifyUserTx } from '../utils/notifications'
 
 export default defineEventHandler(async (event) => {
   const user = await requireUser(event)
@@ -47,9 +48,16 @@ export default defineEventHandler(async (event) => {
   const evidenceUrl = optionalUrl(body?.evidenceUrl, '证据链接')
   const id = 'R-' + randomId('', 8).toUpperCase()
   const now = nowIso()
-  await dbRun(`INSERT INTO reports(id, target_type, target_id, target_label_snapshot, reporter_user_id, reporter_label_snapshot, reason_code, reason_text, evidence_url,
-      status, priority, snapshot_json, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,'open','中',?,?,?)`, [
-    id, targetType, targetId, label, user.id, user.nickname, reasonCode, reasonText, evidenceUrl, JSON.stringify(snapshot), now, now
-  ])
-  return { reportId: id }
+  await tx(async (conn) => {
+    await conn.execute(`INSERT INTO reports(id, target_type, target_id, target_label_snapshot, reporter_user_id, reporter_label_snapshot, reason_code, reason_text, evidence_url,
+        status, priority, snapshot_json, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,'open','中',?,?,?)`, [
+      id, targetType, targetId, label, user.id, user.nickname, reasonCode, reasonText, evidenceUrl, JSON.stringify(snapshot), now, now
+    ])
+    await notifyUserTx(conn, user.id, {
+      kind: '举报', title: `举报已接收：${id}`,
+      body: `我们已收到你对“${String(label || targetType).slice(0, 80)}”的举报（${reasonCode}）。编辑部会核查处理，处理结果将再次通过站内消息通知你。`,
+      fromLabel: '社区管理'
+    })
+  })
+  return { reportId: id, message: '举报已提交，站内回执已发送' }
 })

@@ -15,6 +15,12 @@ const contextData = ref<any>(null)
 const form = reactive({ action: 'resolve', note: '', hideTarget: false })
 const saving = ref(false)
 useHead({ title: '举报与申诉 · 管理后台 · Super Nature' })
+function reportStatusLabel(status: string) {
+  return ({ open: '待处理', assigned: '处理中', resolved: '已处理', dismissed: '暂不处罚 · 持续监控中' } as Record<string, string>)[status] || status
+}
+function appealStatusLabel(status: string) {
+  return ({ open: '待处理', reviewing: '复核中', accepted: '已受理', dismissed: '已驳回' } as Record<string, string>)[status] || status
+}
 async function openContext(kind: 'report' | 'appeal', record: any) {
   selectedKind.value = kind; selected.value = record; modalOpen.value = true; contextData.value = null; contextError.value = ''; contextLoading.value = true
   form.action = kind === 'report' ? 'resolve' : 'accept'; form.note = ''; form.hideTarget = false
@@ -28,13 +34,14 @@ async function submit() {
   if (form.action === 'reject' || (form.action === 'dismiss')) { /* note optional */ }
   saving.value = true
   try {
+    let res: any
     if (selectedKind.value === 'report') {
-      await $fetch(`/api/admin/reports/${encodeURIComponent(selected.value.id)}/resolve`, { method: 'POST', body: { action: form.action, note: form.note.trim(), hideTarget: form.hideTarget } })
+      res = await $fetch(`/api/admin/reports/${encodeURIComponent(selected.value.id)}/resolve`, { method: 'POST', body: { action: form.action, note: form.note.trim(), hideTarget: form.hideTarget } })
     } else {
-      await $fetch(`/api/admin/appeals/${encodeURIComponent(selected.value.id)}/resolve`, { method: 'POST', body: { action: form.action, note: form.note.trim() } })
+      res = await $fetch(`/api/admin/appeals/${encodeURIComponent(selected.value.id)}/resolve`, { method: 'POST', body: { action: form.action, note: form.note.trim() } })
     }
     modalOpen.value = false
-    toast('工单已处理')
+    toast(res?.message || '工单已处理，并已通知相关用户')
     await refresh()
   } catch (e) { contextError.value = errorMessage(e) } finally { saving.value = false }
 }
@@ -48,7 +55,7 @@ async function submit() {
       <div class="admin-tabs"><button type="button" :class="{ 'is-active': tab === 'reports' }" @click="tab = 'reports'">举报 <span>{{ reports.length }}</span></button><button type="button" :class="{ 'is-active': tab === 'appeals' }" @click="tab = 'appeals'">申诉 <span>{{ appeals.length }}</span></button></div>
       <div v-if="tab === 'reports'" class="admin-ticket-list">
         <article v-for="r in reports" :key="r.id" class="admin-card admin-ticket" :class="{ 'is-open': ['open','assigned'].includes(r.status) }">
-          <div class="admin-ticket__head"><div class="row"><span class="badge badge--ink">{{ r.reasonCode }}</span><span class="badge" :class="r.status === 'open' ? 'badge--gold' : 'badge--ink'">{{ r.status }}</span><span class="tiny muted">{{ r.id }} · {{ r.time }}</span></div><button class="btn btn--sm btn--accent" type="button" @click="openContext('report', r)">处理并预览内容</button></div>
+          <div class="admin-ticket__head"><div class="row"><span class="badge badge--ink">{{ r.reasonCode }}</span><span class="badge" :class="r.status === 'open' ? 'badge--gold' : 'badge--ink'">{{ reportStatusLabel(r.status) }}</span><span class="tiny muted">{{ r.id }} · {{ r.time }}</span></div><button class="btn btn--sm btn--accent" type="button" @click="openContext('report', r)">处理并预览内容</button></div>
           <h2>{{ r.targetType === 'comment' ? '被举报评论' : r.targetType === 'user' ? '被举报用户' : '被举报内容' }} · {{ r.targetLabel || r.targetId }}</h2>
           <p class="admin-ticket__reason">{{ r.reasonText || '举报人未填写补充说明。' }}</p>
           <div class="admin-sub">举报人：{{ r.reporter }} · 优先级：{{ r.priority }} · 目标：{{ r.targetType }} #{{ r.targetId }}</div>
@@ -57,7 +64,7 @@ async function submit() {
       </div>
       <div v-else class="admin-ticket-list">
         <article v-for="a in appeals" :key="a.id" class="admin-card admin-ticket" :class="{ 'is-open': ['open','reviewing'].includes(a.status) }">
-          <div class="admin-ticket__head"><div class="row"><span class="badge badge--ink">申诉</span><span class="badge" :class="['open','reviewing'].includes(a.status) ? 'badge--gold' : 'badge--ink'">{{ a.status }}</span><span class="tiny muted">{{ a.id }} · {{ a.time }}</span></div><button class="btn btn--sm btn--accent" type="button" @click="openContext('appeal', a)">处理并预览相关记录</button></div>
+          <div class="admin-ticket__head"><div class="row"><span class="badge badge--ink">申诉</span><span class="badge" :class="['open','reviewing'].includes(a.status) ? 'badge--gold' : 'badge--ink'">{{ appealStatusLabel(a.status) }}</span><span class="tiny muted">{{ a.id }} · {{ a.time }}</span></div><button class="btn btn--sm btn--accent" type="button" @click="openContext('appeal', a)">处理并预览相关记录</button></div>
           <h2>{{ a.user }} · {{ a.targetLabel || a.targetId }}</h2>
           <p class="admin-ticket__reason">{{ a.reason || '申诉人未填写补充说明。' }}</p>
           <div class="admin-sub">关联处罚：{{ a.sanctionType || '—' }} / {{ a.sanctionReason || '—' }} · 目标：{{ a.targetType }} #{{ a.targetId }}</div>
@@ -87,7 +94,7 @@ async function submit() {
         <template v-if="selectedKind === 'report'">
           <div class="admin-context__label" style="margin-top:14px">举报信息</div>
           <div class="admin-context__box"><div><strong>{{ contextData.record.reason_code }}</strong><span class="admin-sub"> · 举报人 {{ contextData.record.reporter_name || contextData.record.reporter_label_snapshot || '读者' }}</span></div><p v-if="contextData.record.reason_text" class="admin-context__text">{{ contextData.record.reason_text }}</p><a v-if="contextData.record.evidence_url" class="text-link" :href="contextData.record.evidence_url" target="_blank" rel="noopener">查看证据链接 <SnIcon name="external" /></a></div>
-          <div class="field" style="margin-top:12px"><label>处置动作</label><select v-model="form.action" class="select"><option value="resolve">处理并关闭工单</option><option value="dismiss">忽略并关闭工单</option></select></div>
+          <div class="field" style="margin-top:12px"><label>处置动作</label><select v-model="form.action" class="select"><option value="resolve">处理并关闭工单</option><option value="dismiss">暂不处罚，持续监控中</option></select></div>
           <label v-if="form.action === 'resolve'" class="check" style="margin-top:10px"><input v-model="form.hideTarget" type="checkbox"> 同时隐藏被举报内容（文章 / 帖子 / 评论 / 消息）</label>
         </template>
         <template v-else>

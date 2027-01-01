@@ -4,12 +4,14 @@ import { apiError, requireString } from '../../../utils/http'
 import { requireWriter } from '../../../utils/auth'
 import { articleDetail } from '../../../utils/articles'
 import { notifyUser } from '../../../utils/notifications'
+import { assertCleanContent } from '../../../utils/moderation'
 
 export default defineEventHandler(async (event) => {
   const user = await requireWriter(event)
   const id = String(getRouterParam(event, 'id') || '')
   const body = await readBody<any>(event)
   const content = requireString(body?.content ?? body?.text, '评论内容', 1, 2000)
+  assertCleanContent(content, '评论内容')
   const article = await dbOne<any>('SELECT a.*, i.owner_id AS author_owner_id FROM articles a JOIN identities i ON i.id=a.author_identity_id WHERE a.id=? AND a.deleted_at IS NULL', [id])
   if (!article) throw apiError(404, '文章不存在', 'article_not_found')
   const isOwner = article.author_owner_id === user.id

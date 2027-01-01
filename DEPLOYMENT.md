@@ -128,6 +128,14 @@ curl -sI 'https://www.supernaturelib.com/article.html?id=a1'   # 301 → /articl
 
 注册验证码、找回密码与审核通知使用腾讯云 SES；凭据与模板配置已从旧 `var/email-config.json` 复制到 `/www/supernature-data/email-config.json`。生产环境不会返回本地开发用的验证码。若邮件发送异常，请查看 `journalctl -u supernature` 中的 SES 错误并检查策略、模板状态与频率限制。
 
+## 内容审核与通知
+
+- 文章评论与频道回复在服务端统一做敏感词检查（内置常见脏话、侮辱与露骨内容词表，匹配时忽略空格、标点、全半角及零宽字符）；命中后返回 422，不写入数据库。若需追加站点自定义词，在 `/www/supernature-data/app.env` 增加逗号分隔的 `SN_MODERATION_EXTRA_WORDS=...` 并重启 `supernature` 服务。
+- 评论/回复作者可在页面直接删除自己的内容；管理员也可通过 `DELETE /api/comments/:id` 删除。主评论被删除时会级联软删除其回复，并同步修正文章或频道的评论计数。
+- 举报提交与举报处理结果、投稿与修改重投、审核结果、申诉处理结果均写入 `notifications` 表（站内消息），举报提交与处理通知和对应业务写入处于同一事务。站内消息是必需渠道，邮件通知为可选渠道。
+- 管理后台举报处置中的“暂不处罚，持续监控中”在数据库仍记录为 `reports.status='dismissed'`（保留旧数据兼容），页面展示为中文状态，同时写入 `resolution='暂不处罚，持续监控中'` 与审计记录。
+- 频道回复输入框位于帖子正文下方的页面内，不使用弹窗；全站 `SnModal` 弹窗只能通过右上角关闭按钮或弹窗内的取消/关闭按钮关闭，点击遮罩与按 Esc 不会关闭。
+
 ## 本地回滚验证
 
 本地旧架构工作树与数据位于 `D:\My\AI\知网三幻神`，MySQL 开发实例在新 worktree 的 `.env` 中单独配置；这些都不影响生产。生产上新旧数据已分库：新应用只读写 MySQL，服务器上不再存在 SQLite 文件。

@@ -30,7 +30,7 @@ utils/                          图标、链接映射、日期格式化
 
 ## 本地开发
 
-要求 Node.js ≥ 22.12、MySQL 5.7 或 8.0。
+要求 Node.js ≥ 22.12、MySQL 5.7 / 8.0 / 8.4（使用 MySQL 8 默认认证时，应用通过本机连接取回 RSA 公钥；远程数据库请自行启用 TLS）。
 
 ```bash
 npm install

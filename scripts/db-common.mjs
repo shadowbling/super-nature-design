@@ -24,6 +24,7 @@ export function mysqlConfig(overrides = {}) {
     database: process.env.SN_MYSQL_DATABASE || 'supernature',
     charset: 'utf8mb4',
     dateStrings: true,
+    allowPublicKeyRetrieval: true,
     ...overrides
   }
 }

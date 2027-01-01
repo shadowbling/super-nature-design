@@ -22,7 +22,11 @@ export function getPool() {
       queueLimit: 0,
       dateStrings: true,
       supportBigNumbers: true,
-      bigNumberStrings: false
+      bigNumberStrings: false,
+      // MySQL 8.4 defaults to caching_sha2_password. The database runs on
+      // loopback in production; allowing the RSA key exchange avoids TLS
+      // setup for the local connection. Use TLS for remote databases.
+      allowPublicKeyRetrieval: true
     })
   }
   return pool

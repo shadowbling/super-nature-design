@@ -16,7 +16,7 @@
     page: Math.max(1, parseInt(params.get('page') || '1', 10) || 1)
   };
 
-  const base = d.articles.filter((a) => a.status !== '待审核' && a.status !== '锁定' && !SN.articleBlocked(a));
+  const base = d.articles.filter((a) => SN.isPublicArticle(a) && !SN.articleBlocked(a));
 
   function qMatches() {
     if (!state.q) return base.slice();
@@ -35,6 +35,10 @@
   }
 
   function scoreBucket(a) {
+    const state = a.manualQualityState || a.qualityState;
+    if (state === 'featured') return 'gold';
+    if (state === 'warning' || state === 'locked') return 'warn';
+    if (state === 'normal' || state === 'new') return 'normal';
     const s = SN.score(a.up, a.down);
     if (s > 8) return 'gold';
     if (s < -5) return 'warn';
@@ -136,9 +140,9 @@
             ${option('time', 'all', '全部时间', state.time === 'all', matches.length)}
           </div>
           <div class="filter-group"><h4>评分</h4>
-            ${option('score', 'gold', '精品（> 8.0）', state.score === 'gold', matches.filter((a) => scoreBucket(a) === 'gold').length)}
-            ${option('score', 'normal', '正常（−5 – 8）', state.score === 'normal', matches.filter((a) => scoreBucket(a) === 'normal').length)}
-            ${option('score', 'warn', '预警（< −5）', state.score === 'warn', matches.filter((a) => scoreBucket(a) === 'warn').length)}
+            ${option('score', 'gold', '精品', state.score === 'gold', matches.filter((a) => scoreBucket(a) === 'gold').length)}
+            ${option('score', 'normal', '正常', state.score === 'normal', matches.filter((a) => scoreBucket(a) === 'normal').length)}
+            ${option('score', 'warn', '预警', state.score === 'warn', matches.filter((a) => scoreBucket(a) === 'warn').length)}
             ${option('score', 'all', '全部', state.score === 'all', matches.length)}
           </div>
           <div class="filter-group"><h4>收录</h4>

@@ -9,11 +9,11 @@ const SEED = JSON.parse(fs.readFileSync(path.join(SERVER_DIR, 'seed-data.json'),
 const ZONES = SEED.zones || [];
 
 const ZONE_LABELS = {
-  A: { name: '严肃文献', en: 'SERIOUS STUDIES' },
-  B: { name: '指点江山', en: 'ESSAYS & ARGUMENTS' },
-  C: { name: '设定分享', en: 'WORLDBUILDING' },
-  D: { name: '论战约稿', en: 'DEBATES' },
-  E: { name: '轻松创作', en: 'PLAY & DERIVATION' }
+  A: { name: '研究论文', en: 'RESEARCH ARTICLES' },
+  B: { name: '评论与争鸣', en: 'CRITICAL ESSAYS' },
+  C: { name: '设定档案', en: 'WORLDBUILDING ARCHIVE' },
+  D: { name: '论战与回应', en: 'DEBATE & RESPONSE' },
+  E: { name: '衍生创作', en: 'DERIVATIVE WRITING' }
 };
 
 function pad(n) { return String(n).padStart(2, '0'); }
@@ -68,9 +68,12 @@ function currentRule() {
   };
 }
 
-function qualityFor(up, down, rule, override) {
+function qualityFor(up, down, rule, override, manualState) {
   const u = Number(up) || 0, d = Number(down) || 0;
   const score = rule.k * (u - d) / (u + d + rule.c);
+  if (manualState && ['featured', 'normal', 'warning', 'locked'].includes(manualState)) {
+    return { score, votes: u + d, state: manualState };
+  }
   if (override !== null && override !== undefined) {
     return { score, votes: u + d, state: override ? 'featured' : 'normal' };
   }
@@ -201,12 +204,17 @@ function buildSnapshot(viewer) {
     if (!referencesByArc.has(r.article_id)) referencesByArc.set(r.article_id, []);
     referencesByArc.get(r.article_id).push(r);
   }
+  const revisionByArticle = new Map();
+  for (const r of db.prepare(`SELECT article_id, MAX(version_no) AS version_no, COUNT(*) AS revision_count
+      FROM article_revisions GROUP BY article_id`).all()) {
+    revisionByArticle.set(r.article_id, { versionNo: Number(r.version_no) || 1, revisionCount: Number(r.revision_count) || 0 });
+  }
   const citedBy = new Map();
   for (const r of referenceRows) {
     const target = r.target_article_id;
     if (!target) continue;
     if (!citedBy.has(target)) citedBy.set(target, []);
-    citedBy.get(target).push({ source: r.article_id, relation: r.relation });
+    citedBy.get(target).push({ source: r.article_id, relation: r.relation, version: r.target_version_no || null });
   }
 
   const viewerReactionRows = viewer ? db.prepare('SELECT article_id, type FROM article_reactions WHERE user_id=?').all(viewer.id) : [];
@@ -270,7 +278,14 @@ function buildSnapshot(viewer) {
       if (r.target_article_id) return r.target_article_id;
       return r.target_article_no || '';
     }).filter(Boolean);
+    const citedRefs = refs.filter((r) => r.relation === 'cite').map((r) => ({
+      id: r.target_article_id || '', no: r.target_article_no || '', title: r.target_title_snapshot || '',
+      version: r.target_version_no || null
+    })).filter((r) => r.id || r.no);
     const citedByIds = (citedBy.get(a.id) || []).map((x) => x.source).filter((id) => visibleArticleIds.has(id));
+    const citedByRefs = (citedBy.get(a.id) || []).filter((x) => visibleArticleIds.has(x.source)).map((x) => ({
+      id: x.source, relation: x.relation, version: x.version
+    }));
     const journalId = articleJournal.get(a.id);
     const journal = journalId ? journalById.get(journalId) : null;
     const coauthors = (coauthorsByArticle.get(a.id) || []).filter((c) => c.role !== 'primary').map((c) => ({
@@ -301,12 +316,18 @@ function buildSnapshot(viewer) {
       status: articleUiStatus(a),
       statusKey: a.status,
       qualityState: a.quality_state,
+      manualQualityState: a.manual_quality_state || null,
+      revision: revisionByArticle.get(a.id) || { versionNo: 1, revisionCount: 0 },
+      reviewNote: isOwner ? (a.review_note || '') : undefined,
+      reviewedAt: isOwner ? (a.last_reviewed_at || null) : undefined,
       download: !!a.download_allowed,
       sourceFileId: a.source_file_id || null,
       original: !!a.is_original,
       sourceUrl: a.source_url || null,
       cited,
+      citedRefs,
       citedBy: citedByIds,
+      citedByRefs,
       body: bodyForViewer(a),
       refs: parseJson(a.references_text_json, []),
       reviewState: a.status === 'pending' ? '待审核' : a.status === 'rejected' ? '已退回' : a.status === 'published' ? '已通过' : articleUiStatus(a),

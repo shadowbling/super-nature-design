@@ -9,7 +9,14 @@
   let postId = params.get('post') || (d.channelReplies[0] && d.channelReplies[0].postId) || '';
   const expanded = { dm: root === 'dm', notices: root === 'notices', channel: root === 'channel' };
   const blocked = new Set(SN.store ? SN.store.getBlocks() : []);
-  const categories = ['全部', '审核', '评论', '论战', '季刊', '联合', '系统'];
+  const categories = ['全部', '审核', '评论', '论战', '季刊', '联合', '社区', '系统'];
+  if (!categories.includes(category)) category = '全部';
+  function noticeCategory(notice) {
+    const kind = String((notice && notice.kind) || '系统');
+    if (['举报', '申诉', '社区'].includes(kind)) return '社区';
+    if (['评分', '高分祝贺', '预警', '锁定'].includes(kind)) return '系统';
+    return categories.includes(kind) ? kind : '系统';
+  }
 
   window.SN_PAGE = function () {
     if (!SN.auth.isLoggedIn()) {
@@ -65,8 +72,8 @@
             <button class="msg-root ${root === 'notices' ? 'is-active' : ''} ${expanded.notices ? 'is-open' : ''}" type="button" data-root="notices">${SN.icon('bell')}<span>系统消息</span><span class="msg-count">${noticeUnread || ''}</span><span class="msg-arrow">${SN.icon('chevron')}</span></button>
             <div class="msg-sub" ${expanded.notices ? '' : 'hidden'}>
               ${categories.map((cat) => {
-                const count = cat === '全部' ? d.notifications.length : d.notifications.filter((n) => n.kind === cat).length;
-                const unread = cat === '全部' ? noticeUnread : d.notifications.filter((n) => n.kind === cat && n.unread).length;
+                const count = cat === '全部' ? d.notifications.length : d.notifications.filter((n) => noticeCategory(n) === cat).length;
+                const unread = cat === '全部' ? noticeUnread : d.notifications.filter((n) => noticeCategory(n) === cat && n.unread).length;
                 return `<button class="msg-subitem ${root === 'notices' && category === cat ? 'is-active' : ''}" type="button" data-category="${cat}"><span>${cat}</span><span class="msg-count">${unread || count}</span></button>`;
               }).join('')}
             </div>
@@ -115,7 +122,10 @@
       if (SN.apiMode) SN.api.post('/api/notifications/' + encodeURIComponent(n.id) + '/read', {}).catch(() => {});
       n.unread = false;
       render();
-      SN.openModal(`<p class="eyebrow">${SN.esc(n.kind)} · ${n.date}</p><h2 style="margin-top:8px">${SN.esc(n.title)}</h2><p class="m-sub">来自 ${SN.esc(n.from)}</p><div style="font-size:13px;line-height:1.9;color:var(--ink-2)"><p>${SN.esc(n.body)}</p></div><div class="row" style="justify-content:flex-end;margin-top:22px"><button class="btn btn--ghost" type="button" data-close>关闭</button><a class="btn" href="${n.kind === '季刊' ? 'journals.html' : n.kind === '论战' ? 'debate.html' : 'article.html?id=a1'}">前往查看</a></div>`);
+      const cat = noticeCategory(n);
+      const fallback = cat === '季刊' ? 'journals.html' : cat === '论战' ? 'debate.html'
+        : cat === '审核' || cat === '联合' ? 'manuscripts.html' : cat === '社区' ? 'settings.html' : 'profile.html';
+      SN.openModal(`<p class="eyebrow">${SN.esc(cat)} · ${n.date}</p><h2 style="margin-top:8px">${SN.esc(n.title)}</h2><p class="m-sub">来自 ${SN.esc(n.from)}</p><div style="font-size:13px;line-height:1.9;color:var(--ink-2)"><p>${SN.esc(n.body)}</p></div><div class="row" style="justify-content:flex-end;margin-top:22px"><button class="btn btn--ghost" type="button" data-close>关闭</button><a class="btn" href="${SN.esc(n.link || fallback)}">前往查看</a></div>`);
     }));
     bindDM(conv);
     bindChannel(cr);
@@ -148,11 +158,11 @@
   }
 
   function renderNotices() {
-    const items = d.notifications.filter((n) => category === '全部' || n.kind === category);
+    const items = d.notifications.filter((n) => category === '全部' || noticeCategory(n) === category);
     return `<div class="mc-notices">
       <div class="mc-head"><div><p class="eyebrow">系统消息 · ${SN.esc(category)}</p><h2>${category === '全部' ? '全部通知' : SN.esc(category)}</h2></div><span class="small muted">${items.length} 条</span></div>
       <div class="mc-notice-list">
-        ${items.length ? items.map((n) => `<button class="mc-notice ${n.unread ? 'unread' : ''}" type="button" data-open-notice="${n.id}"><span class="mc-notice__dot"></span><span class="mc-notice__tag">${SN.esc(n.kind)}</span><span class="mc-notice__body"><strong>${SN.esc(n.title)}</strong><em>${SN.esc(n.body)}</em></span><time>${n.date.slice(5)}</time></button>`).join('') : SN.empty('这个分类还没有消息', '换一个分类看看。')}
+        ${items.length ? items.map((n) => `<button class="mc-notice ${n.unread ? 'unread' : ''}" type="button" data-open-notice="${n.id}"><span class="mc-notice__dot"></span><span class="mc-notice__tag">${SN.esc(noticeCategory(n))}</span><span class="mc-notice__body"><strong>${SN.esc(n.title)}</strong><em>${SN.esc(n.body)}</em></span><time>${n.date.slice(5)}</time></button>`).join('') : SN.empty('这个分类还没有消息', '换一个分类看看。')}
       </div>
     </div>`;
   }

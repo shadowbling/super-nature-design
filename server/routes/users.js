@@ -6,7 +6,7 @@ const { AppError, requireString, optionalString, sendJson, readJsonBody } = requ
 const {
   requireUser, currentUser, verifyPassword, hashPassword, clearUserSession, sessionToken, USER_COOKIE
 } = require('../auth');
-const { buildSnapshot, fmtDate, parseJson, currentRule, qualityFor } = require('../domain');
+const { buildSnapshot, fmtDate, parseJson, currentRule, qualityFor, relativeTime } = require('../domain');
 
 const COLORS = ['c1','c2','c3','c4','c5','c6','c7','c8','c9'];
 const PROFILE_THEMES = ['forest','vermilion','indigo','gold','violet'];
@@ -47,6 +47,54 @@ function assertProfileAccess(targetId, viewer) {
     if (privacy.hide_profile) throw new AppError(403, 'private_profile', '该主页已设置为私密');
   }
   return { snap, target, privacy, self };
+}
+
+function buildUserActivity(targetUser, snap, viewer) {
+  const self = !!viewer && viewer.id === targetUser.id;
+  const visibleArticles = new Map(snap.articles.map((a) => [a.id, a]));
+  const items = [];
+  const add = (at, type, text, href) => {
+    if (!at) return;
+    const date = new Date(at);
+    if (Number.isNaN(date.getTime())) return;
+    items.push({ at, type, text, href, time: relativeTime(at) });
+  };
+  const articleHref = (article) => {
+    if (self && article.statusKey !== 'published') return `manuscripts.html?id=${encodeURIComponent(article.id)}`;
+    return `article.html?id=${encodeURIComponent(article.id)}`;
+  };
+  const owned = snap.articles.filter((a) => a.ownerUserId === targetUser.id);
+  for (const article of owned) {
+    add(article.createdAt, 'submission', `投稿《${article.title}》`, articleHref(article));
+    if (article.statusKey === 'published') {
+      add(article.publishedAt || article.updatedAt, 'published', `《${article.title}》通过审核并发表`, articleHref(article));
+    } else if (article.statusKey === 'rejected') {
+      add(article.reviewedAt || article.updatedAt, 'rejected', `《${article.title}》被退回修改`, articleHref(article));
+    } else if (article.statusKey === 'hidden') {
+      add(article.updatedAt, 'hidden', `《${article.title}》被下架`, articleHref(article));
+    } else if (article.statusKey === 'withdrawn') {
+      add(article.updatedAt, 'withdrawn', `撤回了《${article.title}》`, articleHref(article));
+    } else if (article.statusKey === 'pending' && article.revision && article.revision.revisionCount > 1) {
+      add(article.updatedAt, 'resubmitted', `修改并重新提交《${article.title}》`, articleHref(article));
+    }
+  }
+  const commentRows = db.prepare(`SELECT c.id, c.scope_type, c.scope_id, c.created_at, a.title
+      FROM comments c JOIN articles a ON a.id=c.scope_id
+      WHERE c.scope_type='article' AND c.author_user_id=? AND c.status IN ('visible','folded')
+      ORDER BY c.created_at DESC LIMIT 40`).all(targetUser.id);
+  for (const row of commentRows) {
+    const article = visibleArticles.get(row.scope_id);
+    if (!article) continue;
+    add(row.created_at, 'comment', `评论了《${article.title}》`, `article.html?id=${encodeURIComponent(article.id)}`);
+  }
+  const journalRows = db.prepare(`SELECT js.id, js.created_at, j.season, j.theme, a.id AS article_id
+      FROM journal_submissions js JOIN journals j ON j.id=js.journal_id JOIN articles a ON a.id=js.article_id
+      WHERE js.submitted_by_user_id=? AND j.deleted_at IS NULL ORDER BY js.created_at DESC LIMIT 30`).all(targetUser.id);
+  for (const row of journalRows) {
+    if (!visibleArticles.has(row.article_id)) continue;
+    add(row.created_at, 'journal', `应征 ${row.season}「${row.theme}」`, 'journals.html');
+  }
+  return items.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime()).slice(0, 8);
 }
 
 function identityJson(row) {
@@ -266,7 +314,7 @@ function register(router) {
         let up = Number(article.up_count) || 0;
         let down = Number(article.down_count) || 0;
         if (reaction.type === 'up') up = Math.max(0, up - 1); else down = Math.max(0, down - 1);
-        const quality = qualityFor(up, down, rule, article.featured_override);
+        const quality = qualityFor(up, down, rule, article.featured_override, article.manual_quality_state);
         db.prepare('UPDATE articles SET up_count=?, down_count=?, score=?, quality_state=?, updated_at=? WHERE id=?').run(
           up, down, quality.score, article.status === 'published' ? quality.state : article.quality_state, now, article.id
         );
@@ -504,7 +552,7 @@ function register(router) {
     const identities = snap.identities.filter((i) => i.owner === user.id);
     const articles = snap.articles.filter((a) => a.ownerUserId === user.id);
     return sendJson(ctx.res, 200, {
-      user, identities, articles,
+      user, identities, articles, activity: buildUserActivity(user, snap, viewer),
       following: snap.state.follows.includes(user.id),
       blocked: snap.state.blocks.includes(user.id)
     });

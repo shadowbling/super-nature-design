@@ -29,6 +29,8 @@
   const initialStats = SN.store ? SN.store.stats(article) : { me: null, up: article.up, down: article.down };
   let liked = initialStats.me === 'up';
   let disliked = initialStats.me === 'down';
+  let revisions = [];
+  let revisionsLoaded = false;
   let saved = SN.store ? SN.store.isFavorite(article.id) : false;
   const followTarget = SN.store ? SN.store.followTargetOfAuthor(article.author) : null;
   const canSubscribe = !!followTarget && followTarget !== SN.auth.currentUserId();
@@ -48,12 +50,18 @@
     if (el) el.textContent = commentCount();
   }
 
-  function relationHtml(ids, label) {
-    if (!ids || !ids.length) return '';
-    return `<div class="article-rel"><h4>${label}</h4>${ids.map((rid) => {
+  function relationHtml(entries, label) {
+    if (!entries || !entries.length) return '';
+    return `<div class="article-rel"><h4>${label}</h4>${entries.map((entry) => {
+      const ref = typeof entry === 'string' ? { id: entry } : (entry || {});
+      const rid = ref.id || ref.no || '';
       const r = SN.article(rid);
-      if (!r) return `<a class="relation-dead"><span class="mini-no">${SN.esc(rid)}</span><span>目标已消失</span></a>`;
-      return `<a href="${SN.articleHref(r)}" target="_blank" rel="noopener"><span class="mini-no">${SN.esc(r.no)}</span><span>${SN.esc(r.title)}</span></a>`;
+      const version = ref.version ? `<span class="badge badge--ink" title="引用时锁定的目标版本">v${SN.esc(ref.version)}</span>` : '';
+      if (!r) {
+        const missingTitle = ref.title ? `${ref.title}${ref.version ? ' · 引用版本 v' + ref.version : ''}` : '目标已消失';
+        return `<span class="relation-dead"><span class="mini-no">${SN.esc(ref.no || rid)}</span><span>${SN.esc(missingTitle)}</span></span>`;
+      }
+      return `<a href="${SN.articleHref(r)}" target="_blank" rel="noopener"><span class="mini-no">${SN.esc(r.no)}</span><span>${SN.esc(ref.title || r.title)} ${version}</span></a>`;
     }).join('')}</div>`;
   }
 
@@ -62,14 +70,39 @@
     return [];
   }
 
+  function revisionListHtml() {
+    if (!revisions.length) return '<p class="small muted">暂无修订记录。</p>';
+    return `<div style="display:flex;flex-direction:column;gap:9px">${revisions.slice(0, 8).map((revision) => `<div style="display:flex;gap:8px;align-items:flex-start"><span class="badge badge--ink" style="flex:none">v${revision.version}</span><div><div style="font-size:11px;line-height:1.6;color:var(--ink-2)">${SN.esc(revision.changeNote || '内容修订')}</div><div class="tiny muted" style="margin-top:2px">${SN.date(revision.createdAt)}${revision.editor ? ' · ' + SN.esc(revision.editor) : ''}${revision.status === 'pending' ? ' · 待审核' : ''}</div></div></div>`).join('')}</div>`;
+  }
+
+  async function loadRevisions() {
+    if (revisionsLoaded || !SN.apiMode || !article.revision || article.revision.revisionCount < 2) return;
+    revisionsLoaded = true;
+    try {
+      const res = await fetch(SN.apiRoot + '/articles/' + encodeURIComponent(article.id) + '/revisions', {
+        headers: { 'X-Requested-With': 'SuperNature', 'Accept': 'application/json' }, credentials: 'same-origin'
+      });
+      if (!res.ok) return;
+      const payload = await res.json();
+      revisions = payload.revisions || [];
+      const list = document.getElementById('revision-list');
+      if (list) list.innerHTML = revisionListHtml();
+    } catch (error) { /* 保留当前文章视图 */ }
+  }
+
   function render() {
     const stats = SN.store ? SN.store.stats(article) : { me: null, up: article.up, down: article.down };
     liked = stats.me === 'up';
     disliked = stats.me === 'down';
     saved = SN.store ? SN.store.isFavorite(article.id) : false;
     subscribed = canSubscribe && SN.store ? SN.store.isFollowing(followTarget) : false;
-    const status = SN.statusOf(stats.up, stats.down);
+    const status = SN.statusOf(stats.up, stats.down, article.manualQualityState);
     const score = status.score;
+    const scoringRule = (SN.data && SN.data.scoring) || {};
+    const scoreK = Number.isFinite(Number(scoringRule.k)) ? Number(scoringRule.k) : 12.5;
+    const scoreC = Number.isFinite(Number(scoringRule.c)) ? Number(scoringRule.c) : 15;
+    const minVotes = Number.isFinite(Number(scoringRule.min)) ? Number(scoringRule.min) : 5;
+    const isNewArticle = (stats.up + stats.down) < minVotes;
     const headings = bodyHeadings();
     const z = SN.zone(article.zone);
     const hasBody = !!(article.body && article.body.length);
@@ -98,7 +131,7 @@
 
         <div class="article-center">
           <article class="article-paper">
-            <div class="article-paper__kicker">${SN.zoneTag(article.zone)}${article.journal ? `<a class="badge badge--gold" href="journals.html">${SN.esc(article.journal)}</a>` : ''}<span class="status ${status.label === '精品' ? 'status--gold' : status.label === '预警' ? 'status--warn' : ''}">${status.label}</span></div>
+            <div class="article-paper__kicker">${SN.zoneTag(article.zone)}${article.journal ? `<a class="badge badge--gold" href="journals.html">${SN.esc(article.journal)}</a>` : ''}<span class="status ${status.label === '精品' ? 'status--gold' : status.label === '预警' ? 'status--warn' : ''}">${status.label}</span>${article.revision ? `<span class="tiny muted">v${article.revision.versionNo}</span>` : ''}</div>
             <h1>${SN.esc(article.title)}</h1>
             ${article.subtitle ? `<p class="article-subtitle">${SN.esc(article.subtitle)}</p>` : ''}
             <div class="article-byline">
@@ -119,13 +152,14 @@
 
             <div class="article-actions">
               ${owner ? `<a class="btn btn--ghost" href="publish.html?edit=${article.id}">${SN.icon('edit')}修改并重新送审</a><button class="btn btn--ghost" data-withdraw>${SN.icon('trash')}撤回文章</button>${canDownload ? `<a class="btn btn--ghost" href="${downloadHref}">${SN.icon('download')}下载源文件</a>` : ''}<span class="grow"></span><button class="btn" type="button" data-open-call="${article.id}">${SN.icon('layers')}应征本期季刊</button>` : `
-                <button class="btn btn--ghost ${liked ? 'is-on' : ''}" data-vote="up">${SN.icon('heart')} 赞 <span data-up>${stats.up}</span></button>
-                <button class="btn btn--ghost ${disliked ? 'is-on' : ''}" data-vote="down">${SN.icon('arrowDown')} 踩 <span data-down>${stats.down}</span></button>
+                <button class="btn btn--ghost ${liked ? 'is-on' : ''}" data-vote="up" title="点赞计为一张有效票，参与评分与质量状态判定">${SN.icon('heart')} 赞（投票） <span data-up>${stats.up}</span></button>
+                <button class="btn btn--ghost ${disliked ? 'is-on' : ''}" data-vote="down" title="点踩计为一张有效票，参与评分与质量状态判定">${SN.icon('arrowDown')} 踩（投票） <span data-down>${stats.down}</span></button>
                 <button class="btn btn--ghost ${saved ? 'is-on' : ''}" data-save>${SN.icon('bookmark')}${saved ? '已收藏' : '收藏'}</button>
                 <button class="btn btn--ghost ${subscribed ? 'is-on' : ''}" data-subscribe${canSubscribe ? '' : ' disabled'}>${SN.icon('bell')}${!canSubscribe ? '作者是你' : subscribed ? '已订阅' : '订阅'}</button>
                 ${canDownload ? `<a class="btn btn--ghost" href="${downloadHref}">${SN.icon('download')}下载源文件</a>` : ''}
                 <a class="btn btn--ghost" href="publish.html?target=${encodeURIComponent(article.no)}&mode=debate">${SN.icon('flag')}发起论战</a>
                 <button class="btn btn--quiet" data-report>${SN.icon('flag')}举报</button>
+                <div class="tiny muted" style="flex-basis:100%;margin-top:4px;line-height:1.8">赞与踩都计为有效票，参与评分与质量状态判定。有效票数未满 ${minVotes} 票时仅显示“新稿”，分数仍按当前规则计算。 <a class="text-link" href="about.html#scoring">查看评分规则 ${SN.icon('arrow')}</a></div>
               `}
             </div>
 
@@ -145,16 +179,18 @@
         <aside class="article-side">
           <div class="panel">
             <h4>评分 / SCORE</h4>
-            <div class="score-box" style="padding:14px;gap:14px"><div class="score-box__num" style="font-size:38px">${score.toFixed(1)}</div><div class="score-box__meta"><div>${status.label} · 有效票 ${stats.up + stats.down}</div><div class="score-box__bar"><span style="width:${Math.max(4, Math.min(100, (score + 12.5) / 25 * 100))}%"></span></div><div>K=12.5 · C=15</div></div></div>
+            <div class="score-box" style="padding:14px;gap:14px"><div class="score-box__num" style="font-size:38px">${score.toFixed(1)}</div><div class="score-box__meta"><div>${status.label} · 有效票 ${stats.up + stats.down}</div><div class="score-box__bar"><span style="width:${Math.max(4, Math.min(100, (score + scoreK) / (2 * scoreK) * 100))}%"></span></div><div>K=${scoreK} · C=${scoreC}</div></div></div>
             <dl class="data-list" style="margin-top:12px"><div class="data-row"><dt>有效赞</dt><dd>${stats.up}</dd></div><div class="data-row"><dt>有效踩</dt><dd>${stats.down}</dd></div><div class="data-row"><dt>总票数</dt><dd>${stats.up + stats.down}</dd></div><div class="data-row"><dt>状态</dt><dd>${status.label}</dd></div></dl>
+            ${isNewArticle ? `<p class="tiny muted" style="line-height:1.7;margin:8px 0 0">票数未满 ${minVotes}，当前分数仅作预览，不触发精品、预警或锁定。</p>` : ''}
             <a class="text-link" style="margin-top:10px" href="about.html#scoring">评分细则 ${SN.icon('arrow')}</a>
           </div>
           ${article.journal ? `<div class="panel"><h4>收录于</h4><p class="serif" style="font-size:16px;line-height:1.5;margin-bottom:8px">${SN.esc(article.journal)}</p><p class="small muted" style="line-height:1.7;margin-bottom:10px">本期主题：边界与代价</p><a class="text-link" href="journals.html">查看目录 ${SN.icon('arrow')}</a></div>` : ''}
           <div class="panel">
             <h4>关系 / RELATIONS</h4>
-            ${relationHtml(article.cited, '引用') || '<p class="small muted">本文暂未引用站内文章。</p>'}
+            ${relationHtml(article.citedRefs && article.citedRefs.length ? article.citedRefs : article.cited, '引用') || '<p class="small muted">本文暂未引用站内文章。</p>'}
             ${relationHtml(article.citedBy, '被引用') || '<p class="small muted" style="margin-top:8px">暂无文章引用本文。</p>'}
           </div>
+          ${article.revision && article.revision.revisionCount > 1 ? `<div class="panel" id="revision-panel"><h4>修订记录 / VERSIONS</h4><div id="revision-list">${revisions.length ? revisionListHtml() : '<p class="small muted">正在读取修订记录…</p>'}</div></div>` : ''}
           <div class="panel">
             <h4>作者</h4>
             <div class="row" style="gap:10px">${SN.avatar(article.author.name, article.author.color)}<div><strong style="font-size:11px">${SN.esc(article.author.name)}</strong><div class="tiny muted">${article.author.kind === 'virtual' ? '虚拟身份' : '本尊身份'}</div></div></div>
@@ -285,5 +321,6 @@
   window.SN_PAGE = function () {
     render();
     recordHistory();
+    loadRevisions();
   };
 })();

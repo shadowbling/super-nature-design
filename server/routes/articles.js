@@ -80,8 +80,12 @@ function resolveTargetArticle(ref) {
 }
 
 function insertArticleReference(articleId, relation, target) {
-  db.prepare(`INSERT INTO article_references(article_id, relation, target_article_id, target_article_no, target_title_snapshot, created_at)
-    VALUES(?,?,?,?,?,?)`).run(articleId, relation, target?.id || null, target?.article_no || null, target?.title || null, nowIso());
+  const versionRow = target?.id
+    ? db.prepare('SELECT MAX(version_no) AS version_no FROM article_revisions WHERE article_id=?').get(target.id)
+    : null;
+  db.prepare(`INSERT INTO article_references(article_id, relation, target_article_id, target_article_no, target_title_snapshot, target_version_no, created_at)
+    VALUES(?,?,?,?,?,?,?)`).run(articleId, relation, target?.id || null, target?.article_no || null, target?.title || null,
+    target?.id ? (Number(versionRow?.version_no) || 1) : null, nowIso());
 }
 
 function attachTags(articleId, tags) {
@@ -155,6 +159,26 @@ function register(router) {
       try { db.prepare('INSERT INTO search_logs(user_id, keyword, filters_json, created_at) VALUES(?,?,?,?)').run(viewer?.id || null, q.slice(0, 100), JSON.stringify(ctx.query), nowIso()); } catch {}
     }
     return sendJson(ctx.res, 200, { items: paged, total, page, pages: Math.max(1, Math.ceil(total / limit)) });
+  });
+
+  router.add('GET', '/api/articles/:id/revisions', async (ctx) => {
+    const viewer = currentUser(ctx.req);
+    const ref = ctx.params.id;
+    const row = db.prepare(`SELECT a.*, i.owner_id AS author_owner_id FROM articles a JOIN identities i ON i.id=a.author_identity_id
+      WHERE (a.id=? OR a.article_no=?) AND a.deleted_at IS NULL`).get(ref, ref);
+    if (!row) throw new AppError(404, 'article_not_found', '文章不存在或已撤回');
+    const coowner = viewer ? db.prepare(`SELECT 1 FROM article_authors aa JOIN identities i ON i.id=aa.identity_id
+      WHERE aa.article_id=? AND aa.status='accepted' AND i.owner_id=?`).get(row.id, viewer.id) : null;
+    const canView = (row.status === 'published' && row.quality_state !== 'locked') || (viewer && (row.author_owner_id === viewer.id || !!coowner));
+    if (!canView) throw new AppError(404, 'article_not_found', '文章不存在或不可见');
+    const revisions = db.prepare(`SELECT r.version_no, r.title, r.subtitle, r.change_note, r.created_at, r.status_at_creation,
+        u.nickname AS editor_name
+      FROM article_revisions r LEFT JOIN users u ON u.id=r.created_by_user_id
+      WHERE r.article_id=? ORDER BY r.version_no DESC LIMIT 30`).all(row.id).map((revision) => ({
+      version: revision.version_no, title: revision.title, subtitle: revision.subtitle || '', changeNote: revision.change_note || '',
+      createdAt: revision.created_at, status: revision.status_at_creation || '', editor: revision.editor_name || ''
+    }));
+    return sendJson(ctx.res, 200, { revisions });
   });
 
   router.add('GET', '/api/articles/:id', async (ctx) => {
@@ -272,8 +296,8 @@ function register(router) {
         }
       }
       db.prepare(`INSERT INTO notifications(id, user_id, kind, title, body, link, from_label, severity, created_at)
-        VALUES(?,?,?,?,?,?,?,?,?)`).run(randomId('n_', 8), user.id, '审核', `你的文章《${title}》已进入 ${zone} 区审核队列`,
-        '编辑审核通过后将公开展示。审核期间可在个人主页查看状态。', `article.html?id=${articleId}`, '编辑部', 'info', now);
+        VALUES(?,?,?,?,?,?,?,?,?)`).run(randomId('n_', 8), user.id, '审核', `投稿已受理：《${title}》`,
+        `稿件已进入 ${zone} 区审核队列。你可以在“我的稿件”查看状态、审核意见并进行修改。`, `manuscripts.html?id=${articleId}`, '编辑部', 'info', now);
       return db.prepare('SELECT * FROM articles WHERE id=?').get(articleId);
     });
     const snap = buildSnapshot(user);
@@ -290,16 +314,45 @@ function register(router) {
     const subtitle = body.subtitle != null ? optionalString(body.subtitle, '副标题', 200) : row.subtitle;
     const abstract = body.abstract != null ? requireString(body.abstract, '摘要', 8, 600) : row.abstract;
     const tags = body.tags != null ? normalizeTags(body.tags) : db.prepare(`SELECT t.name FROM article_tags at JOIN tags t ON t.id=at.tag_id WHERE at.article_id=? ORDER BY at.position`).all(row.id).map((x) => x.name);
-    const parsedBody = body.body != null ? normalizeBody(body.body) : { body: parseJson(row.body_json, null), text: row.body_text || '' };
+    let fileRecord = null;
+    if (body.fileId) {
+      fileRecord = db.prepare('SELECT * FROM files WHERE id=? AND owner_user_id=? AND deleted_at IS NULL').get(body.fileId, user.id);
+      if (!fileRecord) throw new AppError(422, 'invalid_file', '正文文件不存在或不属于当前账号');
+    }
+    let parsedBody = body.body != null ? normalizeBody(body.body) : { body: parseJson(row.body_json, null), text: row.body_text || '' };
+    if (fileRecord) {
+      if (body.body == null) parsedBody = { body: null, text: '' };
+      if (!parsedBody.body && fileRecord.text_content) parsedBody = normalizeBody(fileRecord.text_content);
+      if (!parsedBody.body && fileRecord.mime.startsWith('image/')) {
+        parsedBody = { body: [{ t: 'fig', x: '<img class="article-upload-image" src="/api/files/' + fileRecord.id + '/raw" alt="' + String(title).replace(/[&<>"']/g, '') + '">' }], text: '' };
+      } else if (!parsedBody.body && fileRecord.mime === 'application/pdf') {
+        parsedBody = { body: [{ t: 'fig', x: '<iframe class="article-upload-pdf" src="/api/files/' + fileRecord.id + '/raw" title="PDF 原稿" style="width:100%;height:78vh;border:1px solid var(--rule)"></iframe>' }], text: '' };
+      } else if (!parsedBody.body) {
+        parsedBody = { body: [{ t: 'p', x: '作者已上传正文文件，当前未能自动抽取文本内容。请下载原稿或等待编辑处理。' }], text: '' };
+      }
+    }
     const sourceUrl = body.sourceUrl != null ? optionalUrl(body.sourceUrl, '原文链接') : row.source_url;
-    if (!row.is_original && !sourceUrl) throw new AppError(422, 'source_required', '转载 / 翻译文章必须填写原文链接');
+    const isOriginal = body.original != null
+      ? !(body.original === false || body.original === '0' || body.original === 0)
+      : !!row.is_original;
+    const downloadAllowed = body.downloadAllowed != null
+      ? (body.downloadAllowed === true || body.downloadAllowed === '1' || body.downloadAllowed === 1)
+      : !!row.download_allowed;
+    if (!isOriginal && !sourceUrl) throw new AppError(422, 'source_required', '转载 / 翻译文章必须填写原文链接');
+    const existingFile = fileRecord || (row.source_file_id
+      ? db.prepare('SELECT id FROM files WHERE id=? AND deleted_at IS NULL').get(row.source_file_id)
+      : null);
+    if (!parsedBody.body && !existingFile) {
+      throw new AppError(422, 'content_required', '文章缺少正文文件或正文内容，请补充后再提交审核');
+    }
+    const finalSourceFileId = fileRecord ? fileRecord.id : row.source_file_id;
     const now = nowIso();
     const version = (db.prepare('SELECT MAX(version_no) AS v FROM article_revisions WHERE article_id=?').get(row.id).v || 0) + 1;
     transaction(() => {
-      db.prepare(`UPDATE articles SET title=?, subtitle=?, abstract=?, body_json=?, body_text=?, source_url=?, status='pending',
-        quality_state=CASE WHEN quality_state='locked' THEN quality_state ELSE quality_state END, updated_at=?, word_count=? WHERE id=?`).run(
-        title, subtitle, abstract, parsedBody.body ? JSON.stringify(parsedBody.body) : null, parsedBody.text || row.body_text, sourceUrl || null,
-        now, (parsedBody.text || row.body_text || '').replace(/\s/g, '').length, row.id
+      db.prepare(`UPDATE articles SET title=?, subtitle=?, abstract=?, body_json=?, body_text=?, source_url=?, source_file_id=?, is_original=?, download_allowed=?, status='pending',
+        updated_at=?, word_count=? WHERE id=?`).run(
+        title, subtitle, abstract, parsedBody.body ? JSON.stringify(parsedBody.body) : null, parsedBody.text || '', sourceUrl || null,
+        finalSourceFileId || null, isOriginal ? 1 : 0, downloadAllowed ? 1 : 0, now, (parsedBody.text || '').replace(/\s/g, '').length, row.id
       );
       if (body.tags != null) {
         db.prepare('DELETE FROM article_tags WHERE article_id=?').run(row.id);
@@ -312,8 +365,8 @@ function register(router) {
         sourceUrl || null, JSON.stringify(tags), optionalString(body.changeNote, '修改说明', 500) || '作者修改', user.id, now, 'pending'
       );
       db.prepare(`INSERT INTO notifications(id, user_id, kind, title, body, link, from_label, severity, created_at)
-        VALUES(?,?,?,?,?,?,?,?,?)`).run(randomId('n_', 8), user.id, '审核', `修改稿《${title}》已重新提交审核`,
-        '修改后的文章已隐藏，审核通过后重新展示。', `article.html?id=${row.id}`, '编辑部', 'info', now);
+        VALUES(?,?,?,?,?,?,?,?,?)`).run(randomId('n_', 8), user.id, '审核', `修改稿已受理：《${title}》`,
+        '修改后的文章已进入审核队列，审核通过后会重新公开展示。你可以在“我的稿件”查看审核意见。', `manuscripts.html?id=${row.id}`, '编辑部', 'info', now);
     });
     const snap = buildSnapshot(user);
     return sendJson(ctx.res, 200, { article: snap.articles.find((a) => a.id === row.id) || null });
@@ -364,7 +417,7 @@ function register(router) {
       else if (me === 'down') newDown++;
       newUp = Math.max(0, newUp); newDown = Math.max(0, newDown);
       const rule = currentRule();
-      const q = qualityFor(newUp, newDown, rule, row.featured_override);
+      const q = qualityFor(newUp, newDown, rule, row.featured_override, row.manual_quality_state);
       db.prepare('UPDATE articles SET up_count=?, down_count=?, score=?, quality_state=?, updated_at=? WHERE id=?')
         .run(newUp, newDown, q.score, row.status === 'published' ? q.state : row.quality_state, now, row.id);
       if (q.state !== row.quality_state) {
@@ -379,8 +432,8 @@ function register(router) {
           };
           if (notices[q.state]) {
             db.prepare(`INSERT INTO notifications(id, user_id, kind, title, body, link, from_label, severity, created_at)
-              VALUES(?,?,?,?,?,?,?,?,?)`).run(randomId('n_', 8), author.owner_id, q.state === 'featured' ? '高分祝贺' : q.state === 'warning' ? '预警' : '锁定',
-              notices[q.state][0], notices[q.state][1], `article.html?id=${row.id}`, '系统', q.state === 'featured' ? 'info' : 'warn', now);
+              VALUES(?,?,?,?,?,?,?,?,?)`).run(randomId('n_', 8), author.owner_id, '系统',
+              notices[q.state][0], notices[q.state][1], `manuscripts.html?id=${row.id}`, '系统', q.state === 'featured' ? 'info' : 'warn', now);
           }
         }
       }

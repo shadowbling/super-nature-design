@@ -3,11 +3,20 @@
   const d = SN.data;
 
   window.SN_PAGE = function () {
-    const featured = d.articles.filter((a) => a.status !== '待审核' && a.status !== '锁定' && !SN.articleBlocked(a));
+    const publicArticles = d.articles.filter(SN.isPublicArticle);
+    const featured = publicArticles.filter((a) => !SN.articleBlocked(a));
     const recs = featured.slice().sort((a, b) => SN.score(b.up, b.down) - SN.score(a.up, a.down)).slice(0, 6);
     const latest = featured.slice().sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
     const call = d.currentCall;
-    const totalReads = featured.reduce((s, a) => s + a.views, 0);
+    const totalReads = publicArticles.reduce((s, a) => s + (Number(a.views) || 0), 0);
+    const authorCount = new Set(publicArticles.map((a) => a.ownerUserId || (a.author && (a.author.id || a.author.name))).filter(Boolean)).size;
+    const zoneStats = {};
+    for (const article of publicArticles) {
+      if (!zoneStats[article.zone]) zoneStats[article.zone] = { count: 0, week: 0 };
+      zoneStats[article.zone].count++;
+      const time = new Date(article.publishedAt || article.date).getTime();
+      if (Number.isFinite(time) && Date.now() - time <= 7 * 86400000) zoneStats[article.zone].week++;
+    }
 
     const html = `
       <section class="hero">
@@ -21,12 +30,16 @@
               <input name="q" placeholder="搜一个设定、一个作者，或一段编号…" aria-label="搜索关键词">
               <button type="submit">${SN.icon('search')}检索文献</button>
             </form>
+            <nav class="hero-zones" aria-label="按分区浏览">
+              <span>分区</span>
+              ${d.zones.map((z) => `<a href="library.html?zone=${z.key}">${z.key} · ${SN.esc(z.name)}</a>`).join('')}
+            </nav>
             <div class="hot-keywords"><span>热门检索</span><a href="search.html?q=魔法系统">魔法系统</a><a href="search.html?q=叙事学">叙事学</a><a href="search.html?q=地底世界">地底世界</a><a href="search.html?q=魔力回路">魔力回路</a><a href="search.html?q=论战">论战</a></div>
             <div class="hero-stats">
-              <div class="hero-stat"><b>${SN.num(12846)}</b><span>篇文献</span></div>
-              <div class="hero-stat"><b>${SN.num(2317)}</b><span>位作者</span></div>
-              <div class="hero-stat"><b>${d.journals.length + 9}</b><span>期季刊</span></div>
-              <div class="hero-stat"><b>${SN.num(totalReads + 1268000)}</b><span>累计阅读</span></div>
+              <div class="hero-stat"><b>${SN.num(publicArticles.length)}</b><span>篇公开文献</span></div>
+              <div class="hero-stat"><b>${SN.num(authorCount)}</b><span>位作者</span></div>
+              <div class="hero-stat"><b>${d.journals.length}</b><span>期季刊</span></div>
+              <div class="hero-stat"><b>${SN.num(totalReads)}</b><span>累计阅读</span></div>
             </div>
           </div>
           <aside class="hero-feature">
@@ -44,6 +57,22 @@
               <div class="feature-meta"><a class="text-link" href="journals.html">查看季刊 ${SN.icon('arrow')}</a></div>
             </div>`}
           </aside>
+        </div>
+      </section>
+
+      <section class="section--tight">
+        <div class="container">
+          <div class="section-head"><div><p class="eyebrow">FIVE ZONES</p><h2>五个分区，五种写法</h2></div><div class="side"><a class="text-link" href="library.html">进入文献库 ${SN.icon('arrow')}</a></div></div>
+          <div class="zone-index">${d.zones.map((z) => {
+            const stats = zoneStats[z.key] || { count: 0, week: 0 };
+            return `
+            <a class="zone-row" href="library.html?zone=${z.key}" style="--zone-ink:var(--${z.color})">
+              <div class="zone-letter">${z.key}</div>
+              <div><div class="z-title"><h3>${SN.esc(z.name)}</h3><span>${SN.esc(z.en)}</span></div><p>${SN.esc(z.desc)}</p></div>
+              <div class="z-count"><b>${SN.num(stats.count)}</b><span>篇文献 · 本周 +${stats.week}</span></div>
+              <div class="z-go"><span class="text-link">浏览 ${SN.icon('arrow')}</span></div>
+            </a>`;
+          }).join('')}</div>
         </div>
       </section>
 
@@ -69,19 +98,6 @@
             </div>
             <div class="quote-block"><p>“设定不是名词表，而是让读者相信‘做这件事要付出什么’的装置。”</p><cite>—— SN-A-20261212-8F3K · 用户10086</cite></div>
           </aside>
-        </div>
-      </section>
-
-      <section class="section--tight">
-        <div class="container">
-          <div class="section-head"><div><p class="eyebrow">FIVE ZONES</p><h2>五个分区，五种写法</h2></div><div class="side"><a class="text-link" href="library.html">进入文献库 ${SN.icon('arrow')}</a></div></div>
-          <div class="zone-index">${d.zones.map((z) => `
-            <a class="zone-row" href="library.html?zone=${z.key}" style="--zone-ink:var(--${z.color})">
-              <div class="zone-letter">${z.key}</div>
-              <div><div class="z-title"><h3>${SN.esc(z.name)}</h3><span>${SN.esc(z.en)}</span></div><p>${SN.esc(z.desc)}</p></div>
-              <div class="z-count"><b>${SN.num(z.count)}</b><span>篇文献 · 本周 +${z.week}</span></div>
-              <div class="z-go"><span class="text-link">浏览 ${SN.icon('arrow')}</span></div>
-            </a>`).join('')}</div>
         </div>
       </section>
 
@@ -116,5 +132,6 @@
       </section>`;
 
     document.getElementById('main').innerHTML = html;
+
   };
 })();

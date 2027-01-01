@@ -24,6 +24,21 @@ const db = new DatabaseSync(DB_PATH);
 db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
 db.exec(fs.readFileSync(SCHEMA_PATH, 'utf8'));
 
+// Additive schema changes for databases created before the column existed.
+function ensureColumn(table, column, definition) {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all();
+  if (!columns.some((entry) => entry.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
+ensureColumn('articles', 'manual_quality_state', 'TEXT');
+ensureColumn('article_references', 'target_version_no', 'INTEGER');
+// Existing citations had no version recorded; lock them to the target's latest
+// available revision when this migration first runs.
+db.exec(`UPDATE article_references
+  SET target_version_no = COALESCE((SELECT MAX(version_no) FROM article_revisions WHERE article_id = article_references.target_article_id), 1)
+  WHERE target_version_no IS NULL AND target_article_id IS NOT NULL`);
+
 function nowIso() { return new Date().toISOString(); }
 function todayIso() { return nowIso().slice(0, 10); }
 

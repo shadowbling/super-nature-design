@@ -308,6 +308,7 @@ function seedDatabase(options = {}) {
       insert('article_references', {
         article_id: sourceId, relation, target_article_id: targetId,
         target_article_no: target ? target.no : String(targetRef), target_title_snapshot: target ? target.title : null,
+        target_version_no: target ? 1 : null,
         created_at: cnToUtc(source.date)
       });
     }

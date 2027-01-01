@@ -9,6 +9,7 @@
   let accessFollowing = null;
   let accessBlocked = null;
   let favoriteArticles = [];
+  let activity = [];
   let favoritesAccess = isSelf ? 'loading' : 'private';
   let favoritesError = '';
 
@@ -46,10 +47,28 @@
   }
 
   function badgesFor(user) {
-    if (isSelf) {
-      return [['管理员', 'gold'], ['季刊作者 ×3', 'pine'], ['2026 冬季刊收录', ''], ['收藏家', '']];
+    const badges = [];
+    const role = user.role || '读者';
+    if (role !== '读者') badges.push([role, role.includes('管理员') ? 'gold' : 'pine']);
+    for (const title of (user.titles || []).slice(0, 3)) badges.push([title, '']);
+    if (!badges.length) badges.push([role, '']);
+    return badges;
+  }
+
+  function fallbackActivity(works) {
+    const items = [];
+    for (const article of works) {
+      if (article.date) items.push({
+        text: '发表《' + article.title + '》', time: SN.date(article.date), href: SN.articleHref(article), at: article.date
+      });
+      if (article.status === '待审核') items.push({
+        text: '投稿《' + article.title + '》', time: SN.date(article.updatedAt || article.date), href: SN.articleHref(article), at: article.updatedAt || article.date
+      });
+      if (article.status === '已退回') items.push({
+        text: '《' + article.title + '》被退回修改', time: SN.date(article.reviewedAt || article.date), href: SN.articleHref(article), at: article.reviewedAt || article.date
+      });
     }
-    return [[user.role || '作者', user.role && user.role.includes('管理员') ? 'gold' : 'pine'], ['2024 入驻', '']];
+    return items.sort((a, b) => String(b.at || '').localeCompare(String(a.at || ''))).slice(0, 8);
   }
 
   window.SN_PAGE = async function () {
@@ -58,6 +77,7 @@
       try {
         const res = await SN.api.get('/api/users/' + encodeURIComponent(targetId));
         if (res.user) user = res.user;
+        activity = Array.isArray(res.activity) ? res.activity : [];
         accessFollowing = !!res.following;
         accessBlocked = !!res.blocked;
       } catch (error) {
@@ -77,6 +97,7 @@
       favoriteArticles = isSelf && SN.store ? SN.store.getFavorites().map((id) => SN.article(id)).filter(Boolean) : [];
       favoritesAccess = isSelf ? 'public' : 'private';
     }
+    if (!SN.apiMode) activity = fallbackActivity(worksFor(user));
     render();
   };
 
@@ -101,13 +122,6 @@
     const likes = works.reduce((s, a) => s + (SN.store ? SN.store.stats(a).up : a.up), 0);
     const isFollowing = !isSelf && (accessFollowing != null ? accessFollowing : (SN.store ? SN.store.isFollowing(user.id) : false));
     const isBlocked = !isSelf && (accessBlocked != null ? accessBlocked : (SN.store ? SN.store.isBlocked(user.id) : false));
-
-    const activity = [
-      { text: '发表了《' + (works[0] ? works[0].title.slice(0, 16) + '…' : '新文章') + '》', time: '2 小时前', href: works[0] ? SN.articleHref(works[0]) : '#profile-body' },
-      { text: '评论了 SN-C-20261205-6M4P', time: '昨天', href: 'article.html?id=a8' },
-      { text: '应征 2027 春季刊「传承与误读」', time: '3 天前', href: 'journals.html' },
-      { text: '身份“某位古神”通过审核', time: '5 天前', href: 'identity.html?id=i6' }
-    ];
 
     const main = document.getElementById('main');
     main.innerHTML = `
@@ -134,7 +148,7 @@
           </div>
           <div class="p-actions">
             ${isSelf
-              ? `<a class="btn btn--ghost" href="settings.html">${SN.icon('settings')}编辑资料</a><a class="btn" href="publish.html">${SN.icon('plus')}投稿</a>`
+              ? `<a class="btn btn--ghost" href="settings.html">${SN.icon('settings')}编辑资料</a><a class="btn btn--ghost" href="manuscripts.html">${SN.icon('file')}我的稿件</a><a class="btn" href="publish.html">${SN.icon('plus')}投稿</a>`
               : `<button class="btn ${isFollowing ? 'is-on' : ''}" type="button" data-follow>${isFollowing ? '已关注' : '关注'}</button><a class="btn btn--ghost" href="mailbox.html?section=dm&user=${encodeURIComponent(user.id)}">${SN.icon('message')}私信</a><button class="btn btn--quiet" type="button" data-block ${isBlocked ? 'disabled' : ''} style="color:var(--danger)">${isBlocked ? '已拉黑' : '拉黑'}</button>`}
           </div>
         </div>
@@ -163,9 +177,14 @@
             </div>
             <div class="panel">
               <div class="side-title"><h3>最近动态</h3><span>ACTIVITY</span></div>
-              ${activity.map((a) => `<a class="activity-link" href="${a.href}"${a.href.startsWith('journals') ? '' : ' target="_blank" rel="noopener"'}><p>${SN.esc(a.text)}</p><span>${a.time}</span></a>`).join('')}
+              ${activity.length
+                ? activity.map((a) => {
+                  const href = a.href || '#profile-body';
+                  return `<a class="activity-link" href="${href}"${href.startsWith('journals.html') || href.startsWith('#') ? '' : ' target="_blank" rel="noopener"'}><p>${SN.esc(a.text)}</p><span>${SN.esc(a.time || '')}</span></a>`;
+                }).join('')
+                : '<p class="small muted" style="margin:8px 0 0">还没有动态</p>'}
             </div>
-            <div class="quote-block"><p>“写设定的人，最终都要回答一个问题：这个世界凭什么值得被记住。”</p><cite>—— ${SN.esc(user.name)}</cite></div>
+            ${user.bio ? `<div class="quote-block"><p>“${SN.esc(quoteFor(user))}”</p><cite>—— ${SN.esc(user.name)}</cite></div>` : ''}
           </aside>
         </div>
       </div>`;
@@ -198,7 +217,19 @@
     }
     if (tab === 'about') {
       const virtuals = ids.filter((i) => i.kind === 'virtual').length;
-      return `<div class="panel" style="margin-top:12px"><h3 style="font-size:17px;margin-bottom:10px">关于 ${SN.esc(user.name)}</h3><p class="small" style="line-height:1.9;color:var(--ink-2)">${SN.esc(user.bio)}</p><dl class="data-list" style="margin-top:16px"><div class="data-row"><dt>加入时间</dt><dd>${user.joined || '2024-03-18'}</dd></div><div class="data-row"><dt>主要分区</dt><dd>${isSelf ? 'A 区 · 严肃文献 / C 区 · 设定分享' : 'B 区 · 指点江山 / C 区 · 设定分享'}</dd></div><div class="data-row"><dt>身份类型</dt><dd>${isSelf ? '本尊 + ' + virtuals + ' 个虚拟身份' : (user.role || '作者')}</dd></div><div class="data-row"><dt>季刊收录</dt><dd>${isSelf ? '3 次' : '—'}</dd></div></dl></div>`;
+      const selfIdentities = ids.filter((i) => i.kind !== 'virtual').length;
+      const published = works.filter((a) => a.statusKey
+        ? a.statusKey === 'published'
+        : !['待审核', '已退回', '已隐藏', '已撤回', '已删除', '草稿'].includes(a.status));
+      const zoneCounts = {};
+      for (const article of published) zoneCounts[article.zone] = (zoneCounts[article.zone] || 0) + 1;
+      const topZones = Object.entries(zoneCounts).sort((a, b) => b[1] - a[1]).slice(0, 2)
+        .map(([zone]) => `${SN.zone(zone).key} 区 · ${SN.zone(zone).name}`);
+      const journalCount = published.filter((article) => article.journal).length;
+      const identityText = ids.length
+        ? `${selfIdentities ? '本尊' : ''}${selfIdentities && virtuals ? ' + ' : ''}${virtuals ? virtuals + ' 个虚拟身份' : ''}`
+        : '暂无公开身份';
+      return `<div class="panel" style="margin-top:12px"><h3 style="font-size:17px;margin-bottom:10px">关于 ${SN.esc(user.name)}</h3><p class="small" style="line-height:1.9;color:var(--ink-2)">${SN.esc(user.bio || '这个用户还没有填写简介。')}</p><dl class="data-list" style="margin-top:16px"><div class="data-row"><dt>加入时间</dt><dd>${SN.esc(user.joined || '—')}</dd></div><div class="data-row"><dt>主要分区</dt><dd>${SN.esc(topZones.length ? topZones.join(' / ') : '暂无公开文章')}</dd></div><div class="data-row"><dt>身份</dt><dd>${SN.esc(identityText)}</dd></div><div class="data-row"><dt>季刊收录</dt><dd>${journalCount ? journalCount + ' 次' : '—'}</dd></div></dl></div>`;
     }
     if (tab === 'saved') {
       if (favoritesAccess === 'error') return `<div class="article-list" style="margin-top:12px">${SN.empty('收藏夹暂时无法读取', SN.esc(favoritesError || '请稍后重试。'))}</div>`;

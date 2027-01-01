@@ -5,28 +5,28 @@
 (function () {
   const zones = [
     {
-      key: 'A', name: '严肃文献', en: 'SERIOUS STUDIES', color: 'indigo',
-      desc: '解构的、正经思路的文学理论、叙事学与设定研究。要求以本尊身份投稿，编辑审核最严。',
-      count: 3184, week: 46, note: '需本尊身份 · 双审'
+      key: 'A', name: '研究论文', en: 'RESEARCH ARTICLES', color: 'indigo',
+      desc: '文学理论、叙事学与设定研究等研究性论文。需本尊身份投稿，审核标准最高。',
+      count: 3184, week: 46, note: '仅本尊身份'
     },
     {
-      key: 'B', name: '指点江山', en: 'ESSAYS & ARGUMENTS', color: 'accent',
-      desc: '观点、暴论、分析与行业观察。A 区未通过者可降区至此，本尊或虚拟身份均可。',
+      key: 'B', name: '评论与争鸣', en: 'CRITICAL ESSAYS', color: 'accent',
+      desc: '观点、评论、分析与行业观察。A 区未通过者可改投 B 区，本尊或虚拟身份均可。',
       count: 2967, week: 71, note: '本尊 / 虚拟身份'
     },
     {
-      key: 'C', name: '设定分享', en: 'WORLDBUILDING', color: 'pine',
-      desc: '以 wiki 或假文献格式分享自己的设定、设定集与技术树。允许联合投稿。',
+      key: 'C', name: '设定档案', en: 'WORLDBUILDING ARCHIVE', color: 'pine',
+      desc: '以 wiki、假文献或档案格式整理设定、设定集与技术树，支持联合投稿。',
       count: 4312, week: 93, note: '可联合投稿'
     },
     {
-      key: 'D', name: '论战约稿', en: 'DEBATES', color: 'violet',
-      desc: '对站内文章发起 @ 反驳。反驳身份须与被反驳文章的作者身份类别一致。',
+      key: 'D', name: '论战与回应', en: 'DEBATE & RESPONSE', color: 'violet',
+      desc: '对站内文章发起 @ 反驳或回应。反驳身份类别须与被反驳文章的作者身份类别一致。',
       count: 1523, week: 28, note: '身份类别须一致'
     },
     {
-      key: 'E', name: '轻松创作', en: 'PLAY & DERIVATION', color: 'gold',
-      desc: '使用站内已有设定进行二次创作或情节演绎。引用必须标注，不得干涉他人主时间线。',
+      key: 'E', name: '衍生创作', en: 'DERIVATIVE WRITING', color: 'gold',
+      desc: '基于站内已有设定的二次创作与情节演绎。引用必须标注，不得干涉他人主时间线。',
       count: 860, week: 19, note: '引用须标注'
     }
   ];

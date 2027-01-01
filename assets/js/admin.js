@@ -171,9 +171,10 @@
     }
     const weekMax = Math.max(1, ...weekly);
     const zoneMax = Math.max(1, ...Object.values(zoneWeek), 0);
+    const overdueCount = (admin.queue || []).filter((q) => overdueDays(q) > 0).length;
     return `${pageHead(`${pageAllowed('review') ? `<a class="btn btn--ghost btn--sm" href="review.html">${SN.icon('file')}进入审核队列</a>` : ''}`)}
       <div class="kpi-grid">
-        ${kpi('待审核', admin.metrics.pending, `<b>${admin.metrics.pendingDelta}</b> 较昨日`, 'file')}
+        ${kpi('待审核', admin.metrics.pending, `${overdueCount ? `<b class="danger">${overdueCount}</b> 超期未审 · ` : ''}<b>${admin.metrics.pendingDelta}</b> 较昨日`, 'file')}
         ${kpi('今日投稿', admin.metrics.today, `<b>${admin.metrics.todayDelta}</b> 较上周同期`, 'upload')}
         ${kpi('待处理举报', admin.metrics.reports, `<b class="danger">${admin.metrics.reportsDelta}</b> 较昨日`, 'flag')}
         ${kpi('今日活跃', SN.num(admin.metrics.active), `<b>${admin.metrics.activeDelta}</b> 较上周`, 'users')}
@@ -198,35 +199,47 @@
     return Math.floor(hours / 24) + ' 天';
   }
 
+  const ZONE_SLA_DAYS = { A: 7, B: 5, C: 3, D: 5, E: 3 };
+  function overdueDays(item) {
+    if (!item || !item.createdAt) return 0;
+    const age = (Date.now() - new Date(item.createdAt).getTime()) / 86400000;
+    const sla = ZONE_SLA_DAYS[item.zone] || 3;
+    return Number.isFinite(age) && age > sla ? Math.floor(age - sla) || 1 : 0;
+  }
+
   function renderReview() {
     const canWrite = hasAdminPermission('review.write');
+    const canContent = hasAdminPermission('content.write');
     const q = admin.queue[selectedQueue];
     if (!q) {
       return `${pageHead(`<button class="btn btn--ghost btn--sm" data-refresh>${SN.icon('refresh')}刷新</button>`)}
         <section class="a-card"><div class="a-card__body"><div class="empty"><b>当前没有待审核文章</b><span>新的投稿会出现在这里。</span></div></div></section>`;
     }
+    const hasContent = !!(q.body && q.body.length) || !!q.file;
+    const zoneOptions = ['A', 'B', 'C', 'D', 'E'].map((zone) => `<option value="${zone}"${zone === q.zone ? ' selected' : ''}>${zone} 区 · ${SN.zone(zone).name}</option>`).join('');
     return `${pageHead(`<button class="btn btn--ghost btn--sm" data-refresh>${SN.icon('refresh')}刷新</button>`)}
       <div class="review-layout">
         <section class="a-card">
           <div class="a-tabs"><button class="a-tab is-active">待审核 <span class="n">${admin.queue.length}</span></button></div>
           <div class="a-toolbar"><label class="a-search">${SN.icon('search')}<input placeholder="搜索编号、标题…" id="review-search"></label><span class="grow"></span><span class="tiny muted">按等待时长</span></div>
-          <div class="review-queue" id="review-queue">${admin.queue.map((it, i) => `<button class="queue-item${i === selectedQueue ? ' is-active' : ''}" data-queue="${i}"><div class="queue-item__top">${SN.zoneTag(it.zone)}<span class="no">${it.no}</span></div><h3>${SN.esc(it.title)}</h3><p>${SN.esc(it.author)} · ${it.kind} · ${it.words} 字</p><div class="queue-item__foot"><span>${it.tags.join(' / ')}</span><span>${it.time}</span></div></button>`).join('')}</div>
+          <div class="review-queue" id="review-queue">${admin.queue.map((it, i) => `<button class="queue-item${i === selectedQueue ? ' is-active' : ''}" data-queue="${i}"><div class="queue-item__top">${SN.zoneTag(it.zone)}<span class="no">${it.no}</span></div><h3>${SN.esc(it.title)}</h3><p>${SN.esc(it.author)} · ${it.kind} · ${it.words} 字${!it.file && !(it.body && it.body.length) ? ' · <span style="color:var(--danger)">缺正文</span>' : ''}${overdueDays(it) ? ` · <span style="color:var(--danger)">超期 ${overdueDays(it)} 天</span>` : ''}</p><div class="queue-item__foot"><span>${it.tags.join(' / ')}</span><span>${it.time}</span></div></button>`).join('')}</div>
         </section>
         <section class="a-card review-doc">
           <div class="review-doc__head">
-            <div class="top">${SN.zoneTag(q.zone)}<span class="badge badge--ink">${q.kind}身份</span><span class="status status--warn">已等待 ${waitText(q.createdAt)}</span><span class="mono tiny" style="margin-left:auto">${q.no}</span></div>
+            <div class="top">${SN.zoneTag(q.zone)}<span class="badge badge--ink">${q.kind}身份</span><span class="status ${overdueDays(q) ? 'status--danger' : 'status--warn'}">已等待 ${waitText(q.createdAt)}${overdueDays(q) ? ` · 超期 ${overdueDays(q)} 天` : ''}</span><span class="tiny muted">SLA ${ZONE_SLA_DAYS[q.zone] || 3} 天</span><span class="mono tiny" style="margin-left:auto">${q.no}</span></div>
             <h2>${SN.esc(q.title)}</h2>
             <div class="meta"><span>${SN.esc(q.author)}</span><span>·</span><span>${q.words} 字</span><span>·</span><span>${q.tags.join(' / ')}</span></div>
           </div>
           <div class="review-doc__body">
             <h3>摘要</h3><p>${SN.esc(q.abstract || '该稿件未填写摘要。')}</p>
             <h3>正文</h3>${q.body && q.body.length ? SN.articleBody({ body: q.body, abstract: q.abstract }) : '<div class="notice">该稿件没有提交正文内容，只能查看摘要。</div>'}
+            ${!hasContent ? '<div class="notice" style="border-color:var(--danger);margin-top:12px">缺正文文件与正文内容：稿件不能通过发布。请退回作者补充，或在文章管理中由有权限的管理员补录正文后再审。</div>' : ''}
           </div>
           <div class="review-side">
-            <dl class="data-list"><div class="data-row"><dt>投稿分区</dt><dd>${q.zone} 区 · ${SN.zone(q.zone).name}</dd></div><div class="data-row"><dt>身份类别</dt><dd>${q.kind} 身份</dd></div><div class="data-row"><dt>原创声明</dt><dd>${q.original ? '原创' : '转载 / 翻译'}${q.sourceUrl ? ` · <a class="text-link" href="${SN.esc(q.sourceUrl)}" target="_blank" rel="noopener">原文链接</a>` : ''}</dd></div><div class="data-row"><dt>引用</dt><dd>${q.cited && q.cited.length ? q.cited.map((r) => r.article_no ? `<a class="text-link" href="${SN.articleHref({ id: r.target_article_id })}" target="_blank" rel="noopener">${SN.esc(r.article_no)}</a>` : SN.esc(r.target_article_id || '已消失')).join(' · ') : '无'}</dd></div><div class="data-row"><dt>文件</dt><dd>${q.file ? `${SN.esc(q.file.name || '正文文件')} · ${(q.file.size / 1024).toFixed(1)} KB` : '未上传正文文件'}</dd></div></dl>
+            <dl class="data-list"><div class="data-row"><dt>投稿分区</dt><dd>${q.zone} 区 · ${SN.zone(q.zone).name}</dd></div><div class="data-row"><dt>身份类别</dt><dd>${q.kind} 身份</dd></div><div class="data-row"><dt>原创声明</dt><dd>${q.original ? '原创' : '转载 / 翻译'}${q.sourceUrl ? ` · <a class="text-link" href="${SN.esc(q.sourceUrl)}" target="_blank" rel="noopener">原文链接</a>` : ''}</dd></div><div class="data-row"><dt>引用</dt><dd>${q.cited && q.cited.length ? q.cited.map((r) => r.article_no ? `<a class="text-link" href="${SN.articleHref({ id: r.target_article_id })}" target="_blank" rel="noopener">${SN.esc(r.article_no)}</a>` : SN.esc(r.target_article_id || '已消失')).join(' · ') : '无'}</dd></div><div class="data-row"><dt>文件</dt><dd>${q.file ? `${SN.esc(q.file.name || '正文文件')} · ${(q.file.size / 1024).toFixed(1)} KB` : '未上传正文文件'}</dd></div>${canContent ? `<div class="data-row"><dt>调整分区</dt><dd><div class="row" style="gap:6px"><select class="a-select" id="review-zone" aria-label="调整稿件分区">${zoneOptions}</select><button class="btn btn--ghost btn--sm" type="button" data-review-zone>应用</button></div></dd></div>` : ''}</dl>
           </div>
-          ${canWrite ? `<div style="padding:0 24px 14px"><textarea class="textarea" id="review-note" placeholder="审核意见（会通过站内信发送给作者；打回时必填）" style="min-height:64px;font-size:11px"></textarea></div>
-          <div class="review-doc__foot"><button class="btn btn--ghost btn--sm" data-review-action="reject">拒绝</button><button class="btn btn--ghost btn--sm" data-review-action="return">退回修改</button>${q.zone === 'A' ? '<button class="btn btn--ghost btn--sm" data-review-action="down">降区至 B</button>' : ''}<span class="grow"></span><button class="btn btn--sm" data-review-action="pass">通过并发布</button></div>` : '<div class="review-doc__foot"><span class="small muted">当前角色仅有查看审核队列的权限。</span></div>'}
+          ${canWrite ? `<div style="padding:0 24px 14px"><textarea class="textarea" id="review-note" placeholder="审核意见（会通过站内信发送给作者；打回、退回、改区时必填）" style="min-height:64px;font-size:11px"></textarea></div>
+          <div class="review-doc__foot" style="flex-wrap:wrap"><button class="btn btn--ghost btn--sm" data-review-action="reject">拒绝</button><button class="btn btn--ghost btn--sm" data-review-action="return">退回修改</button>${canContent ? `<button class="btn btn--ghost btn--sm" type="button" data-edit-article="${SN.esc(q.id)}">编辑稿件</button>` : ''}<span class="grow"></span>${!hasContent ? '<span class="tiny" style="color:var(--danger)">缺正文，补充后才能通过</span>' : ''}<button class="btn btn--sm" type="button" data-review-action="pass"${hasContent ? '' : ' disabled title="缺少正文文件或正文内容，不能通过发布"'}>通过并发布</button></div>` : '<div class="review-doc__foot"><span class="small muted">当前角色仅有查看审核队列的权限。</span></div>'}
         </section>
       </div>`;
   }
@@ -250,7 +263,9 @@
     const rows = all.map((a) => {
       const st = SN.statusOf(a.up, a.down);
       const search = [a.id, a.no, a.title, a.author && a.author.name, a.zone, a.status].join(' ').toLowerCase();
-      return `<tr data-article-row data-search="${SN.esc(search)}" data-zone="${SN.esc(a.zone || '')}" data-status="${SN.esc(a.status || '')}" data-status-key="${SN.esc(a.statusKey || '')}"><td class="mono" style="font-size:9px;white-space:nowrap">${SN.esc(a.no)}</td><td><span class="strong">${SN.esc(a.title)}</span><span class="sub">${SN.esc(a.author.name)} · ${a.views} 阅读</span></td><td>${SN.zoneTag(a.zone)}</td><td>${SN.esc(a.author.name)}</td><td class="num">${st.score.toFixed(1)}</td><td>${statusBadge(a.status)}</td><td class="mono" style="font-size:9px;color:var(--ink-4)">${SN.date(a.date)}</td><td class="actions"><button class="btn btn--quiet btn--sm" type="button" data-view-article="${SN.esc(a.id)}">查看</button></td></tr>`;
+      const missingContent = a.hasBody === false && a.hasFile === false;
+      const canEdit = hasAdminPermission('content.write');
+      return `<tr data-article-row data-search="${SN.esc(search)}" data-zone="${SN.esc(a.zone || '')}" data-status="${SN.esc(a.status || '')}" data-status-key="${SN.esc(a.statusKey || '')}"><td class="mono" style="font-size:9px;white-space:nowrap">${SN.esc(a.no)}</td><td><span class="strong">${SN.esc(a.title)}</span>${missingContent ? '<span class="badge badge--ink" style="margin-left:6px;color:var(--danger)">缺正文</span>' : ''}<span class="sub">${SN.esc(a.author.name)} · ${a.views} 阅读</span></td><td>${SN.zoneTag(a.zone)}</td><td>${SN.esc(a.author.name)}</td><td class="num">${st.score.toFixed(1)}</td><td>${statusBadge(a.status)}</td><td class="mono" style="font-size:9px;color:var(--ink-4)">${SN.date(a.date)}</td><td class="actions"><button class="btn btn--quiet btn--sm" type="button" data-view-article="${SN.esc(a.id)}">查看</button>${canEdit ? `<button class="btn btn--quiet btn--sm" type="button" data-edit-article="${SN.esc(a.id)}">编辑</button>` : ''}</td></tr>`;
     }).join('');
     return `${pageHead('')}
       <section class="a-card">
@@ -557,7 +572,11 @@
   }
 
   function auditRowHtml(l) {
-    return `<tr><td class="mono" style="font-size:9px">${l.id}</td><td class="mono" style="font-size:9px;color:var(--ink-4);white-space:nowrap">${SN.esc(l.time)}</td><td>${SN.esc(l.actor)}</td><td><span class="strong">${SN.esc(l.action)}</span></td><td class="mono" style="font-size:9px">${SN.esc(l.target)}</td><td style="color:var(--ink-3);font-size:9.5px">${SN.esc(l.detail)}</td><td><span class="log-type ${l.type === 'default' ? '' : l.type}">${l.type === 'ok' ? '成功' : l.type === 'danger' ? '风险' : l.type === 'warn' ? '警告' : '记录'}</span></td></tr>`;
+    const raw = [];
+    if (l.beforeJson) raw.push('变更前：\n' + l.beforeJson);
+    if (l.afterJson) raw.push('变更后：\n' + l.afterJson);
+    const rawHtml = raw.length ? `<details style="margin-top:4px"><summary style="cursor:pointer;color:var(--ink-4);font-size:9px">原始 JSON</summary><pre style="white-space:pre-wrap;word-break:break-all;max-height:160px;overflow:auto;margin:6px 0 0;padding:8px;border:1px solid var(--admin-rule);background:#fbfbf8;font-size:9px;line-height:1.6">${SN.esc(raw.join('\n\n'))}</pre></details>` : '';
+    return `<tr><td class="mono" style="font-size:9px">${l.id}</td><td class="mono" style="font-size:9px;color:var(--ink-4);white-space:nowrap">${SN.esc(l.time)}</td><td>${SN.esc(l.actor)}</td><td><span class="strong">${SN.esc(l.action)}</span></td><td class="mono" style="font-size:9px">${SN.esc(l.target)}</td><td style="color:var(--ink-3);font-size:9.5px">${SN.esc(l.detail)}${rawHtml}</td><td><span class="log-type ${l.type === 'default' ? '' : l.type}">${l.type === 'ok' ? '成功' : l.type === 'danger' ? '风险' : l.type === 'warn' ? '警告' : '记录'}</span></td></tr>`;
   }
 
   function auditPaginationHtml() {
@@ -738,6 +757,164 @@
       ${card('审计日志', '该管理员产生的管理操作', `<div class="a-table table-wrap"><table class="table"><thead><tr><th>时间</th><th>操作</th><th>目标</th><th>详情</th></tr></thead><tbody>${logs.length ? logs.map((l) => `<tr><td class="mono" style="font-size:9px;white-space:nowrap">${SN.esc(l.time)}</td><td><span class="strong">${SN.esc(l.action)}</span></td><td class="mono" style="font-size:9px">${SN.esc(l.target)}</td><td style="color:var(--ink-3);font-size:9.5px">${SN.esc(l.detail)}</td></tr>`).join('') : `<tr><td colspan="4"><span class="tiny muted">暂无审计日志</span></td></tr>`}</tbody></table></div>`, '', true)}`;
   }
 
+  function articleEditorBlockHtml(block) {
+    const types = [['p', '段落'], ['h2', '小标题'], ['quote', '引用'], ['fig', '图表 / HTML']];
+    const current = types.some(([value]) => value === (block && block.t)) ? block.t : 'p';
+    return `<div data-block style="display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:8px;align-items:flex-start;margin-bottom:8px">
+      <select class="a-select" data-block-type aria-label="正文块类型">${types.map(([value, label]) => `<option value="${value}"${value === current ? ' selected' : ''}>${label}</option>`).join('')}</select>
+      <textarea class="textarea" data-block-text placeholder="填写正文内容" style="min-height:58px;font-size:11px">${SN.esc((block && block.x) || '')}</textarea>
+      <button class="btn btn--quiet btn--sm" type="button" data-remove-block>删除</button>
+    </div>`;
+  }
+
+  function revisionsHtml(article) {
+    const revisions = article.revisions || [];
+    if (!revisions.length) return '<p class="tiny muted" style="margin-top:6px">暂无修订记录。</p>';
+    return `<div class="version-list" style="margin-top:8px">${revisions.slice(0, 8).map((revision) => `<div class="version-item"><span class="v">v${revision.version}</span><div><p>${SN.esc(revision.title || '未命名修订')}${revision.changeNote ? ' · ' + SN.esc(revision.changeNote) : ''}</p><span>${SN.esc(String(revision.createdAt || '').slice(0, 16).replace('T', ' '))}${revision.editor ? ' · ' + SN.esc(revision.editor) : ''}${revision.status ? ' · ' + SN.esc(revision.status) : ''}</span></div></div>`).join('')}</div>`;
+  }
+
+  async function openArticleEditor(id) {
+    if (!hasAdminPermission('content.write')) { SN.toast('当前管理员没有文章编辑权限'); return; }
+    let article = null;
+    if (SN.adminServerMode) {
+      try {
+        const res = await SN.adminApi.request('/api/admin/articles/' + encodeURIComponent(id));
+        article = res.article;
+      } catch (error) {
+        SN.toast(error.message || '文章读取失败');
+        return;
+      }
+    } else {
+      const source = SN.article(id);
+      if (!source) { SN.toast('文章不存在'); return; }
+      article = Object.assign({}, source, {
+        tags: source.tags || [], body: source.body || [], manualQualityState: source.manualQualityState || null,
+        pinned: !!source.pinned, file: source.sourceFileId ? { id: source.sourceFileId, name: '正文文件' } : null,
+        createdAt: source.createdAt || source.date, updatedAt: source.updatedAt || source.date, revisions: []
+      });
+    }
+    if (!article) { SN.toast('文章不存在'); return; }
+    const missingContent = !(article.body && article.body.length) && !article.file;
+    const blocks = article.body && article.body.length ? article.body : [{ t: 'p', x: '' }];
+    const zoneOptions = ['A', 'B', 'C', 'D', 'E'].map((zone) => `<option value="${zone}"${zone === article.zone ? ' selected' : ''}>${zone} 区 · ${SN.zone(zone).name}</option>`).join('');
+    const manual = article.manualQualityState || '';
+    const qualityButtons = [
+      ['featured', '加精'], ['normal', '正常'], ['warning', '预警'], ['locked', '锁定'], ['auto', '恢复自动']
+    ].map(([value, label]) => {
+      const active = value === 'auto' ? !manual : manual === value;
+      return `<button class="btn btn--ghost btn--sm${active ? ' is-on' : ''}" type="button" data-manual-quality="${value}">${label}</button>`;
+    }).join('');
+    const statusButtons = [
+      article.statusKey === 'published' ? '<button class="btn btn--ghost btn--sm" type="button" data-editor-status="hidden" style="color:var(--danger)">下架文章</button>' : '',
+      article.statusKey === 'hidden' ? '<button class="btn btn--sm" type="button" data-editor-status="published">恢复发布</button>' : '',
+      article.statusKey === 'pending' ? `<a class="btn btn--ghost btn--sm" href="review.html?id=${encodeURIComponent(article.id)}">前往审核</a>` : '',
+      article.statusKey === 'published' ? `<button class="btn btn--ghost btn--sm" type="button" data-editor-pin="${article.pinned ? '0' : '1'}">${article.pinned ? '取消置顶' : '置顶文章'}</button>` : ''
+    ].filter(Boolean).join(' ');
+    const formId = 'article-edit-form';
+    SN.openModal(`<p class="eyebrow">ARTICLE MANAGEMENT</p>
+      <h2>${SN.esc(article.title)}</h2>
+      <p class="m-sub">${SN.esc(article.author && article.author.name || '佚名')} · ${SN.esc(article.no || '')} · 当前 v${article.revision ? article.revision.versionNo : ((article.revisions || []).length ? article.revisions[0].version : 1)}</p>
+      <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:14px">${statusBadge(article.status)}${missingContent ? '<span class="badge badge--ink" style="color:var(--danger)">缺正文</span>' : ''}${article.manualQualityState ? `<span class="badge badge--gold">人工：${SN.esc({ featured: '精品', normal: '正常', warning: '预警', locked: '锁定' }[article.manualQualityState] || article.manualQualityState)}</span>` : ''}${article.pinned ? '<span class="badge badge--ink">置顶</span>' : ''}</div>
+      <form id="${formId}">
+        <div class="form-grid">
+          <div class="field"><label>标题</label><input class="input" name="title" value="${SN.esc(article.title || '')}" maxlength="120" required></div>
+          <div class="field"><label>副标题</label><input class="input" name="subtitle" value="${SN.esc(article.subtitle || '')}" maxlength="200"></div>
+          <div class="field full"><label>摘要</label><textarea class="textarea" name="abstract" style="min-height:82px" maxlength="600" required>${SN.esc(article.abstract || '')}</textarea></div>
+          <div class="field full"><label>关键词 <span class="tiny muted">用逗号分隔，最多 6 个</span></label><input class="input" name="tags" value="${SN.esc((article.tags || []).join('，'))}"></div>
+        </div>
+        <div class="field" style="margin-top:12px"><label>正文</label><div id="article-body-editor">${blocks.map(articleEditorBlockHtml).join('')}</div><button class="btn btn--ghost btn--sm" type="button" data-add-block>${SN.icon('plus')}添加正文块</button><span class="hint">每块可选择段落、小标题、引用或图表 HTML。管理员修改会生成新的修订版本。</span></div>
+        <div class="field" style="margin-top:8px"><label>修订说明 <span class="tiny muted">可选</span></label><input class="input" name="changeNote" maxlength="500" placeholder="例如：修正摘要与引文"></div>
+        <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn btn--ghost" type="button" data-close>关闭</button><button class="btn btn--accent" type="submit">保存内容修改</button></div>
+      </form>
+      <div style="border-top:1px solid var(--rule);margin-top:18px;padding-top:14px">
+        <h3 style="font-family:var(--serif);font-size:18px;margin-bottom:6px">状态与处置</h3>
+        <p class="tiny muted" style="line-height:1.7">分区调整、人工质量状态、下架与恢复都需要填写操作说明，并会写入审计日志。</p>
+        <div class="form-grid" style="margin-top:10px">
+          <div class="field"><label>调整分区</label><select class="select" id="editor-zone">${zoneOptions}</select><div class="row" style="margin-top:8px"><button class="btn btn--ghost btn--sm" type="button" data-editor-zone>调整分区</button></div></div>
+          <div class="field"><label>操作说明 <span class="tiny muted">分区、质量、下架必填</span></label><textarea class="textarea" id="editor-reason" style="min-height:72px" placeholder="记录本次处置的原因，会同步给作者并写入审计日志。"></textarea></div>
+        </div>
+        <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px"><span class="tiny muted">质量状态</span>${qualityButtons}</div>
+        <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px">${statusButtons || '<span class="tiny muted">当前状态没有可用的下架/恢复操作。</span>'}${article.statusKey === 'published' && !article.pinned ? '<span class="tiny muted">置顶仅适用于已发布文章。</span>' : ''}</div>
+        ${article.reviewNote ? `<div class="notice" style="margin-top:12px"><b>最近审核意见：</b>${SN.esc(article.reviewNote)}</div>` : ''}
+      </div>
+      <div style="border-top:1px solid var(--rule);margin-top:16px;padding-top:14px"><h3 style="font-family:var(--serif);font-size:18px;margin-bottom:4px">修订记录</h3>${revisionsHtml(article)}</div>`, true);
+    const form = document.getElementById(formId);
+    const bodyEditor = document.getElementById('article-body-editor');
+    if (bodyEditor) {
+      bodyEditor.addEventListener('click', (event) => {
+        const remove = event.target.closest('[data-remove-block]');
+        if (remove) remove.closest('[data-block]').remove();
+      });
+      const add = document.querySelector('[data-add-block]');
+      if (add) add.addEventListener('click', () => {
+        bodyEditor.insertAdjacentHTML('beforeend', articleEditorBlockHtml({ t: 'p', x: '' }));
+      });
+    }
+    if (form) form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!SN.adminServerMode) { SN.toast('文章编辑需要连接后端'); return; }
+      const submit = form.querySelector('button[type="submit"]');
+      const blocksNow = bodyEditor ? Array.from(bodyEditor.querySelectorAll('[data-block]')).map((row) => ({
+        t: row.querySelector('[data-block-type]').value,
+        x: row.querySelector('[data-block-text]').value
+      })).filter((block) => block.x.trim()) : [];
+      const payload = {
+        title: form.querySelector('[name="title"]').value.trim(),
+        subtitle: form.querySelector('[name="subtitle"]').value.trim(),
+        abstract: form.querySelector('[name="abstract"]').value.trim(),
+        tags: form.querySelector('[name="tags"]').value.split(/[,，]/).map((tag) => tag.trim()).filter(Boolean),
+        body: blocksNow,
+        changeNote: form.querySelector('[name="changeNote"]').value.trim()
+      };
+      submit.disabled = true;
+      try {
+        await SN.adminApi.patch('/api/admin/articles/' + encodeURIComponent(article.id), payload);
+        SN.toast('文章内容已保存，修订版本已记录');
+        SN.closeModal();
+        setTimeout(() => location.reload(), 350);
+      } catch (error) {
+        submit.disabled = false;
+        SN.toast(error.message || '文章保存失败');
+      }
+    });
+    const reasonField = () => (document.getElementById('editor-reason') && document.getElementById('editor-reason').value || '').trim();
+    const runArticleAction = async (button, payload) => {
+      if (!SN.adminServerMode) { SN.toast('该操作需要连接后端'); return; }
+      button.disabled = true;
+      try {
+        await SN.adminApi.patch('/api/admin/articles/' + encodeURIComponent(article.id), payload);
+        SN.toast('操作已保存');
+        SN.closeModal();
+        setTimeout(() => location.reload(), 350);
+      } catch (error) {
+        button.disabled = false;
+        SN.toast(error.message || '操作失败');
+      }
+    };
+    const zoneButton = document.querySelector('[data-editor-zone]');
+    if (zoneButton) zoneButton.addEventListener('click', () => {
+      const zone = document.getElementById('editor-zone').value;
+      if (zone === article.zone) { SN.toast('请选择不同的分区'); return; }
+      const reason = reasonField();
+      if (!reason) { SN.toast('调整分区必须填写操作说明'); return; }
+      runArticleAction(zoneButton, { zone, reason });
+    });
+    SN.qsa('[data-manual-quality]').forEach((button) => button.addEventListener('click', () => {
+      const value = button.dataset.manualQuality;
+      const reason = reasonField();
+      if (!reason) { SN.toast('人工调整质量状态必须填写操作说明'); return; }
+      runArticleAction(button, { manualQuality: value === 'auto' ? null : value, reason });
+    }));
+    SN.qsa('[data-editor-status]').forEach((button) => button.addEventListener('click', () => {
+      const reason = reasonField();
+      if (!reason) { SN.toast('下架或恢复发布必须填写操作说明'); return; }
+      runArticleAction(button, { status: button.dataset.editorStatus, reason });
+    }));
+    SN.qsa('[data-editor-pin]').forEach((button) => button.addEventListener('click', () => {
+      runArticleAction(button, { pinned: button.dataset.editorPin === '1', reason: reasonField() || undefined });
+    }));
+  }
+
   async function openArticlePreview(id) {
     let article = null;
     if (SN.adminServerMode) {
@@ -827,6 +1004,10 @@
       if (!SN.adminServerMode) { SN.toast(map[actionKey] || '操作完成'); return; }
       const q = admin.queue[selectedQueue];
       if (!q) { SN.toast('当前没有待审核稿件'); return; }
+      if (actionKey === 'pass' && !((q.body && q.body.length) || q.file)) {
+        SN.toast('该稿件缺少正文文件和正文内容，补充后才能通过发布');
+        return;
+      }
       const note = (document.getElementById('review-note') && document.getElementById('review-note').value || '').trim();
       const action = actionKey === 'pass' ? 'approve' : actionKey === 'down' ? 'downgrade' : 'reject';
       if (action === 'reject' && !note) { SN.toast('打回 / 退回修改需要填写审核意见'); return; }
@@ -840,7 +1021,27 @@
         SN.toast(error.message || '审核操作失败');
       }
     }));
+    SN.qsa('[data-review-zone]').forEach((b) => b.addEventListener('click', async () => {
+      if (!SN.adminServerMode) { SN.toast('分区调整需要连接后端'); return; }
+      const q = admin.queue[selectedQueue];
+      if (!q) { SN.toast('当前没有待审核稿件'); return; }
+      const zoneEl = document.getElementById('review-zone');
+      const zone = zoneEl ? zoneEl.value : q.zone;
+      const note = (document.getElementById('review-note') && document.getElementById('review-note').value || '').trim();
+      if (zone === q.zone) { SN.toast('请选择不同的分区'); return; }
+      if (!note) { SN.toast('调整分区必须填写审核意见'); return; }
+      b.disabled = true;
+      try {
+        await SN.adminApi.patch('/api/admin/articles/' + encodeURIComponent(q.id), { zone, reason: note });
+        SN.toast(q.zone + ' 区已调整为 ' + zone + ' 区');
+        location.href = 'review.html?id=' + encodeURIComponent(q.id);
+      } catch (error) {
+        b.disabled = false;
+        SN.toast(error.message || '分区调整失败');
+      }
+    }));
     SN.qsa('[data-view-article]').forEach((b) => b.addEventListener('click', () => openArticlePreview(b.dataset.viewArticle)));
+    SN.qsa('[data-edit-article]').forEach((b) => b.addEventListener('click', () => openArticleEditor(b.dataset.editArticle)));
     SN.qsa('[data-user]').forEach((b) => b.addEventListener('click', () => {
       const u = admin.usersAdmin.find((x) => x.id === b.dataset.user);
       if (u) openUserDetail(u);
@@ -1133,7 +1334,44 @@
     });
   }
 
-  function openCommunityModal(item, kind) {
+  function communitySanctionLabel(type) {
+    return ({ warn: '警告', mute: '限流 / 禁言', ban: '封禁', freeze_identity: '冻结身份' })[type] || type || '社区处罚';
+  }
+
+  function communityContextHtml(context, item, kind) {
+    if (!context) return '';
+    if (context.error) return `<div class="notice" style="border-color:var(--danger)">无法读取目标内容：${SN.esc(context.error)}</div>`;
+    const isReport = kind === 'report';
+    const target = context.target || {};
+    const metaRows = [];
+    if (context.sanction) {
+      const sanction = context.sanction;
+      metaRows.push(['原处罚', communitySanctionLabel(sanction.type)]);
+      if (sanction.reason) metaRows.push(['处罚原因', sanction.reason]);
+      const start = sanction.startAt ? String(sanction.startAt).slice(0, 16).replace('T', ' ') : '';
+      const end = sanction.permanent ? '永久' : (sanction.endAt ? String(sanction.endAt).slice(0, 16).replace('T', ' ') : '未设置');
+      metaRows.push(['处罚期限', (start ? start + ' 至 ' : '') + end]);
+    }
+    const evidence = item.evidenceUrl || context.record?.evidenceUrl || '';
+    const targetRows = (target.rows || []).map((row) => `<div class="data-row"><dt>${SN.esc(row.label)}</dt><dd>${SN.esc(row.value)}</dd></div>`).join('');
+    const content = target.content
+      ? `<div style="margin-top:10px;padding:12px 14px;border:1px solid var(--rule);background:#fbfbf8;max-height:210px;overflow:auto;white-space:pre-wrap;font-size:11px;line-height:1.8;color:var(--ink-2)">${SN.esc(target.content)}</div>`
+      : '';
+    return `<div class="community-context" style="margin-top:14px">
+      <p class="eyebrow">${isReport ? 'REPORTED CONTENT' : 'APPEAL CONTEXT'} / ${isReport ? '被举报内容' : '申诉相关记录'}</p>
+      <div class="notice" style="margin-top:8px;line-height:1.75">${SN.esc(isReport ? '请先核对以下内容，再选择处置动作。' : '请先核对原处罚与目标内容，再决定是否撤销。')}</div>
+      ${target.found === false ? '<div class="notice" style="margin-top:8px;border-color:var(--danger)">目标内容已不存在，以下处置只能依据工单快照执行。</div>' : ''}
+      <dl class="data-list" style="margin-top:8px">
+        ${metaRows.map(([label, value]) => `<div class="data-row"><dt>${SN.esc(label)}</dt><dd>${SN.esc(value)}</dd></div>`).join('')}
+        ${evidence ? `<div class="data-row"><dt>证据链接</dt><dd><a class="text-link" href="${SN.esc(evidence)}" target="_blank" rel="noopener noreferrer">打开证据</a></dd></div>` : ''}
+      </dl>
+      <div style="margin-top:12px"><strong style="font-size:11px">${isReport ? '目标内容' : '申诉涉及内容'}：${SN.esc(target.title || target.label || item.target || '—')}</strong></div>
+      ${targetRows ? `<dl class="data-list" style="margin-top:6px">${targetRows}</dl>` : ''}
+      ${content || (target.found ? '<p class="tiny muted" style="margin-top:8px">该目标没有可显示的正文内容。</p>' : '')}
+    </div>`;
+  }
+
+  async function openCommunityModal(item, kind) {
     const isReport = kind === 'report';
     const isSuper = SN.adminUser && SN.adminUser.role === '超级管理员';
     const actions = isReport
@@ -1143,9 +1381,18 @@
       SN.toast('当前管理员没有社区处置权限');
       return;
     }
+    let context = null;
+    if (SN.adminServerMode) {
+      try {
+        context = await SN.adminApi.request('/api/admin/community/' + encodeURIComponent(kind) + '/' + encodeURIComponent(item.id) + '/context');
+      } catch (error) {
+        context = { error: error.message || '读取失败' };
+      }
+    }
     SN.openModal(`<p class="eyebrow">${isReport ? 'REPORT' : 'APPEAL'} ${SN.esc(item.id)}</p><h2 style="margin-top:8px">处理 ${SN.esc(item.target || item.user || '')}</h2><p class="m-sub">${isReport ? `${SN.esc(item.type)} · 举报人 ${SN.esc(item.reporter)}` : `${SN.esc(item.user)} 的申诉`} · ${SN.esc(item.time)}</p><div class="notice">${SN.esc(item.reason)}</div>
+      ${communityContextHtml(context, item, kind)}
       <div class="form-grid" style="margin-top:16px"><div class="field"><label>处置动作</label><select class="select" id="community-action">${actions.map(([value, label]) => `<option value="${value}">${label}</option>`).join('')}</select><span class="hint">选择实际执行的动作，而不只是填写意见。</span></div><div class="field"><label>处理意见</label><textarea class="textarea" id="community-note" placeholder="记录处理理由，会同步给相关用户。" style="min-height:76px"></textarea></div></div>
-      <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn btn--accent" type="button" data-apply-community>确认执行</button></div>`);
+      <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn btn--ghost" type="button" data-close>取消</button><button class="btn btn--accent" type="button" data-apply-community>确认执行</button></div>`, true);
     const btn = SN.qs('[data-apply-community]');
     if (!btn) return;
     btn.addEventListener('click', async () => {

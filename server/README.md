@@ -1,4 +1,4 @@
-﻿# Super Nature API（真实后端）
+# Super Nature API（真实后端）
 
 这是 Super Nature 的服务端实现。使用 Node.js 内置 HTTP 与 `node:sqlite`（SQLite + WAL），**没有第三方 npm 依赖**，便于在腾讯云轻量服务器上以独立 Node 项目运行。
 
@@ -65,11 +65,11 @@ node server/index.js
 - `POST /api/users/:id/follow` / `DELETE`、`POST /api/users/:id/block` / `DELETE`
 - `GET /api/users/:id/followers` / `GET /api/users/:id/following`：真实关注名单；主页隐私、关注列表隐私和拉黑关系会在服务端拦截未授权访问
 - `GET /api/users/:id/favorites`：公开收藏夹；`show_favorites=false` 时仅本人可读，隐藏主页或拉黑关系同样拦截
-- `GET /api/users/:id`、`GET /api/identities/:id`、跟随/关注列表
+- `GET /api/users/:id`（含真实动态 `activity`：投稿、通过发表、退回、评论、季刊应征）、`GET /api/identities/:id`、跟随/关注列表
 - `GET /api/history` / `DELETE /api/history` 浏览历史读取与清空（文章详情页会记录视图）
 - `GET /api/articles`（关键词、分区、题材、作者、编号、身份类型、评分、季刊、时间、排序、分页）
-- `GET /api/articles/:idOrNo`（阅读量、个人浏览记录、评论）
-- `POST /api/articles` 投稿（自动生成 `SN-分区-日期-NNNN` 编号；文件上传后抽取 DOCX 文本）；`PATCH /api/articles/:id` 重新送审；`DELETE /api/articles/:id` 作者撤回
+- `GET /api/articles/:idOrNo`（阅读量、个人浏览记录、评论）；`GET /api/articles/:idOrNo/revisions`（当前可见文章的修订记录与变更说明）
+- `POST /api/articles` 投稿（自动生成 `SN-分区-日期-NNNN` 编号；文件上传后抽取 DOCX 文本；投稿入库同时发送「投稿已受理」审核通知）；`PATCH /api/articles/:id` 重新送审（可替换源文件、回写原文/下载设置，并校验正文文件或正文块至少一项）；`DELETE /api/articles/:id` 作者撤回
 - 联合投稿：`POST /api/articles/:id/coauthors`（文章作者邀请身份；自己的其他身份自动接受，其他用户收到站内邀请）；`GET /api/me/coauthor-invitations`（待处理邀请与已接受的联合投稿）；`POST /api/me/coauthor-invitations/:articleId/:identityId/accept|decline`；邀请 7 天过期后自动清理并通知邀请人
 - 拉黑关系：管理员 bootstrap 返回 `blockRelations`、异常标记与 `blockJournalEffect`；`PATCH /api/admin/settings/block-journal-effect` 可切换 `fold`（折叠）与 `notice`（仅提示）；前台拉黑后会在评论、关注、私信、论战和联合投稿接口上执行双向拦截
 - 审计日志：`GET /api/admin/audit`（筛选 / 分类 / 级别 / 日期 / 分页）；`GET /api/admin/audit/export?format=csv|json`（仅超级管理员；可带同样的筛选条件，导出 CSV / JSON 并写入审计日志）
@@ -83,7 +83,8 @@ node server/index.js
 - 举报与申诉：`POST /api/reports`、`POST /api/appeals`（账号申诉自动关联最近生效处罚）
 - 文件：`POST /api/files`（Base64 JSON，≤25 MB，支持 PDF/DOCX/JPG/PNG/TXT/MD）；`GET /api/files/:id/raw`
 - 管理员登录与引导：`POST /api/admin/auth/login`、`POST /api/admin/auth/logout`、`GET /api/admin/auth/me`、`GET /api/admin/bootstrap`
-- 管理员内容：`POST /api/admin/articles/:id/review`（通过 / 打回 / A 区降区）
+- 管理员内容：`POST /api/admin/articles/:id/review`（通过 / 打回 / A 区降区；缺正文文件且缺正文块时禁止通过）；`GET /api/admin/articles/:id`（含正文块、修订记录、人工质量状态）；`PATCH /api/admin/articles/:id`（编辑标题 / 副标题 / 摘要 / 关键词 / 正文块，手工加精 / 正常 / 预警 / 锁定 / 恢复自动，下架 / 恢复发布，置顶，调整分区；人工状态与分区、上下架必须填写操作说明，全部写入审计日志，内容修改会生成修订版本）
+- 管理员社区上下文：`GET /api/admin/community/:kind/:id/context`（`kind=report|appeal`，返回举报 / 申诉记录、目标内容、证据链接与申诉原处罚信息）
 - 管理员社区处置：`POST /api/admin/reports/:id/resolve`（关闭 / 删除 / 隐藏 / 警告 / 禁言 / 转交）、`POST /api/admin/appeals/:id/resolve`（维持 / 撤销处罚并恢复内容 / 转交）、`POST /api/admin/users/:id/sanctions`、`POST /api/admin/sanctions/:id/revoke`
 - 管理员评分与权限：`POST /api/admin/rules`（发布新规则版本并立即重算文章状态）、`POST /api/admin/admins`（新建或调整管理员角色，新账号返回随机初始密码）
 - 管理员消息：`POST /api/admin/announcements`、`PATCH /api/admin/announcements/:id`、`POST /api/admin/announcements/:id/withdraw`、`POST /api/admin/announcements/:id/publish`（发布时投递到全部活跃用户的消息中心）

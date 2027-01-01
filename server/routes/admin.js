@@ -60,12 +60,59 @@ function auditCategoryFor(action) {
   return '系统';
 }
 
+const AUDIT_FIELD_LABELS = {
+  status: '状态', zone: '分区', quality: '质量状态', manualQuality: '人工质量', title: '标题', subtitle: '副标题',
+  abstract: '摘要', reason: '原因', pinned: '置顶', bodyPresent: '含正文', wordCount: '字数', tags: '关键词',
+  email: '邮箱', phone: '手机', nickname: '昵称', name: '名称', role: '角色', works: '作品数', members: '成员数',
+  permissions: '权限', reportId: '举报编号', targetId: '目标编号', format: '格式', count: '条数', filters: '筛选条件',
+  journalId: '期号', position: '排序', revision: '版本', contentChanged: '内容已改', stateChanged: '状态已改'
+};
+const AUDIT_VALUE_LABELS = {
+  status: { pending: '待审核', published: '已发布', rejected: '已退回', hidden: '已下架', withdrawn: '已撤回', deleted: '已删除', draft: '草稿' },
+  quality: { new: '新稿', normal: '正常', featured: '精品', warning: '预警', locked: '锁定' },
+  manualQuality: { featured: '精品', normal: '正常', warning: '预警', locked: '锁定', auto: '自动判定' },
+  zone: { A: 'A 区', B: 'B 区', C: 'C 区', D: 'D 区', E: 'E 区' },
+  bodyPresent: { true: '是', false: '否' }
+};
+function auditFieldLabel(key) {
+  return AUDIT_FIELD_LABELS[key] || String(key).replace(/_([a-z])/g, (_, c) => c.toUpperCase());
+}
+function auditValue(key, value) {
+  if (value == null || value === '') return '空';
+  if (Array.isArray(value)) return value.length ? value.slice(0, 6).map(String).join('、') : '无';
+  if (typeof value === 'object') {
+    try { return JSON.stringify(value).slice(0, 80); } catch { return '对象'; }
+  }
+  if (typeof value === 'boolean') return value ? '是' : '否';
+  return AUDIT_VALUE_LABELS[key] && AUDIT_VALUE_LABELS[key][value] ? AUDIT_VALUE_LABELS[key][value] : String(value);
+}
+function summarizeAuditJson(json) {
+  const data = parseJson(json, null);
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return '';
+  const keys = Object.keys(data).filter((key) => !['by', 'trigger', 'meta'].includes(key));
+  keys.sort((a, b) => (a in AUDIT_FIELD_LABELS ? 0 : 1) - (b in AUDIT_FIELD_LABELS ? 0 : 1));
+  const parts = keys.slice(0, 6).map((key) => `${auditFieldLabel(key)}：${auditValue(key, data[key])}`);
+  return parts.join('；');
+}
+function auditDetailSummary(l) {
+  if (l.basis) return l.basis;
+  const before = parseJson(l.before_json, null);
+  const after = parseJson(l.after_json, null);
+  if (before && after && typeof before === 'object' && typeof after === 'object' && !Array.isArray(before) && !Array.isArray(after)) {
+    const changed = Object.keys(after).filter((key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]));
+    if (changed.length) {
+      changed.sort((a, b) => (a in AUDIT_FIELD_LABELS ? 0 : 1) - (b in AUDIT_FIELD_LABELS ? 0 : 1));
+      return changed.slice(0, 5).map((key) => `${auditFieldLabel(key)}：${auditValue(key, before[key])} → ${auditValue(key, after[key])}`).join('；');
+    }
+  }
+  return summarizeAuditJson(l.after_json) || summarizeAuditJson(l.before_json) || '无补充说明';
+}
 function mapAuditRow(l) {
   const type = auditLevelFor(l.action);
   return {
     id: 'L-' + l.id, time: fmtDateTime(l.created_at).slice(5, 16), createdAt: l.created_at,
     actor: l.actor_name || l.actor_id || '系统', action: l.action, target: l.target_label || l.target_id || '',
-    detail: l.basis || l.after_json || '', type, category: auditCategoryFor(l.action), ip: l.ip || '',
+    detail: auditDetailSummary(l), type, category: auditCategoryFor(l.action), ip: l.ip || '',
     actorId: l.actor_id || '', actorRole: l.actor_role || '', targetType: l.target_type || '', targetId: l.target_id || '',
     basis: l.basis || '', beforeJson: l.before_json || '', afterJson: l.after_json || ''
   };
@@ -100,6 +147,205 @@ function notify(userId, kind, title, body, link) {
   if (!userId) return;
   db.prepare(`INSERT INTO notifications(id, user_id, kind, title, body, link, from_label, severity, created_at)
     VALUES(?,?,?,?,?,?,?,?,?)`).run(randomId('n_', 8), userId, kind, title, body, link || null, '编辑部', 'info', nowIso());
+}
+
+function hasArticleBody(row) {
+  const blocks = parseJson(row.body_json, null);
+  return Array.isArray(blocks) && blocks.length > 0;
+}
+
+function normalizeAdminBody(input) {
+  if (input == null) return { body: null, text: '' };
+  if (typeof input === 'string') {
+    const text = input.trim();
+    if (!text) return { body: null, text: '' };
+    const blocks = text.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean).map((p) => ({ t: 'p', x: p }));
+    return { body: blocks, text: blocks.map((b) => b.x).join('\n') };
+  }
+  if (!Array.isArray(input)) throw new AppError(422, 'validation_error', '正文格式不正确');
+  const blocks = [];
+  for (const raw of input.slice(0, 2000)) {
+    if (!raw || typeof raw !== 'object' || typeof raw.x !== 'string') continue;
+    const t = ['p', 'h2', 'quote', 'fig'].includes(raw.t) ? raw.t : 'p';
+    const x = raw.x.trim();
+    if (!x) continue;
+    blocks.push({ t, x });
+  }
+  return { body: blocks.length ? blocks : null, text: blocks.map((b) => b.x).join('\n') };
+}
+
+function normalizeAdminTags(input) {
+  let source = [];
+  if (Array.isArray(input)) source = input;
+  else if (typeof input === 'string') source = input.split(/[,，]/);
+  else if (input == null) source = [];
+  else throw new AppError(422, 'validation_error', '关键词格式不正确');
+  const tags = [];
+  for (const raw of source) {
+    const name = String(raw || '').trim().replace(/\s+/g, ' ');
+    if (!name) continue;
+    if (name.length > 20) throw new AppError(422, 'validation_error', '单个关键词不能超过 20 个字符');
+    if (!tags.includes(name)) tags.push(name);
+    if (tags.length > 6) throw new AppError(422, 'validation_error', '最多填写 6 个关键词');
+  }
+  if (!tags.length) throw new AppError(422, 'validation_error', '至少填写 1 个关键词');
+  return tags;
+}
+
+function tagIdForAdmin(name) {
+  return 'tag_' + crypto.createHash('sha1').update(String(name)).digest('hex').slice(0, 12);
+}
+
+function replaceAdminTags(articleId, tags, now) {
+  db.prepare('DELETE FROM article_tags WHERE article_id=?').run(articleId);
+  tags.forEach((name, position) => {
+    const existing = db.prepare('SELECT id FROM tags WHERE name=?').get(name);
+    const id = existing ? existing.id : tagIdForAdmin(name);
+    db.prepare('INSERT OR IGNORE INTO tags(id,name,created_at) VALUES(?,?,?)').run(id, name, now);
+    db.prepare('INSERT OR IGNORE INTO article_tags(article_id,tag_id,position) VALUES(?,?,?)').run(articleId, id, position);
+  });
+}
+
+function articleRevisionSummary(articleId) {
+  return db.prepare(`SELECT r.version_no, r.title, r.subtitle, r.abstract, r.change_note, r.created_at, r.status_at_creation,
+      u.nickname AS editor_name
+    FROM article_revisions r LEFT JOIN users u ON u.id=r.created_by_user_id
+    WHERE r.article_id=? ORDER BY r.version_no DESC LIMIT 30`).all(articleId).map((r) => ({
+    version: r.version_no, title: r.title, subtitle: r.subtitle, abstract: r.abstract, changeNote: r.change_note || '',
+    createdAt: r.created_at, status: r.status_at_creation || '', editor: r.editor_name || ''
+  }));
+}
+
+function textFromBlocks(json) {
+  const blocks = parseJson(json, []);
+  if (!Array.isArray(blocks)) return '';
+  return blocks.map((block) => {
+    if (!block || typeof block !== 'object') return '';
+    if (block.t === 'h2') return '## ' + String(block.x || '');
+    if (block.t === 'quote') return '> ' + String(block.x || '');
+    if (block.t === 'fig') return '[图表] ' + String(block.x || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    return String(block.x || '');
+  }).filter(Boolean).join('\n\n');
+}
+function targetContext(targetType, targetId) {
+  const context = { type: targetType, id: targetId, found: false, label: '', rows: [], content: '', contentTruncated: false };
+  const addRow = (label, value) => { if (value !== undefined && value !== null && value !== '') context.rows.push({ label, value: String(value) }); };
+  const limitContent = (text) => {
+    const value = String(text || '');
+    if (value.length > 6000) { context.contentTruncated = true; return value.slice(0, 6000) + '\n…'; }
+    return value;
+  };
+  if (targetType === 'article') {
+    const row = db.prepare(`SELECT a.*, i.name AS author_name, i.owner_id AS author_owner_id, u.nickname AS owner_name
+        FROM articles a JOIN identities i ON i.id=a.author_identity_id LEFT JOIN users u ON u.id=i.owner_id
+        WHERE a.id=?`).get(targetId);
+    if (!row) return context;
+    context.found = true; context.label = row.title; context.title = row.title;
+    context.author = row.owner_name || row.author_name || '未知作者';
+    context.authorUserId = row.author_owner_id || null;
+    addRow('文章编号', row.article_no);
+    addRow('作者', context.author);
+    addRow('分区', row.zone + ' 区');
+    addRow('状态', articleUiStatus(row));
+    addRow('投稿时间', fmtDateTime(row.created_at));
+    if (row.published_at) addRow('发布时间', fmtDateTime(row.published_at));
+    if (row.abstract) addRow('摘要', row.abstract);
+    context.content = limitContent((row.body_text || '').trim() || textFromBlocks(row.body_json));
+    return context;
+  }
+  if (targetType === 'comment') {
+    const row = db.prepare(`SELECT c.*, i.name AS author_name, i.owner_id AS author_owner_id, u.nickname AS owner_name,
+        a.title AS article_title, p.title AS post_title
+        FROM comments c LEFT JOIN identities i ON i.id=c.author_identity_id LEFT JOIN users u ON u.id=c.author_user_id
+        LEFT JOIN articles a ON c.scope_type='article' AND a.id=c.scope_id
+        LEFT JOIN posts p ON c.scope_type='post' AND p.id=c.scope_id
+        WHERE c.id=?`).get(targetId);
+    if (!row) return context;
+    context.found = true; context.label = String(row.content || '').slice(0, 120);
+    context.title = row.article_title || row.post_title || '评论';
+    context.author = row.author_name || row.owner_name || row.user_nickname || '未知用户';
+    context.authorUserId = row.author_owner_id || row.author_user_id || null;
+    addRow('评论者', context.author);
+    addRow('所在文章', row.article_title || row.post_title || row.scope_id);
+    addRow('状态', row.status);
+    addRow('时间', fmtDateTime(row.created_at));
+    context.content = limitContent(row.content || '');
+    return context;
+  }
+  if (targetType === 'post') {
+    const row = db.prepare(`SELECT p.*, i.name AS author_name, i.owner_id AS author_owner_id, u.nickname AS owner_name
+        FROM posts p LEFT JOIN identities i ON i.id=p.author_identity_id LEFT JOIN users u ON u.id=p.author_user_id
+        LEFT JOIN users u2 ON u2.id=i.owner_id WHERE p.id=?`).get(targetId);
+    if (!row) return context;
+    context.found = true; context.label = row.title; context.title = row.title;
+    context.author = row.author_name || row.owner_name || '未知用户';
+    context.authorUserId = row.author_owner_id || row.author_user_id || null;
+    addRow('作者', context.author); addRow('状态', row.status); addRow('时间', fmtDateTime(row.created_at));
+    context.content = limitContent(textFromBlocks(row.body_json) || row.excerpt || '');
+    return context;
+  }
+  if (targetType === 'user') {
+    const row = db.prepare('SELECT * FROM users WHERE id=?').get(targetId);
+    if (!row) return context;
+    context.found = true; context.label = row.nickname; context.title = row.nickname; context.author = row.nickname;
+    context.authorUserId = row.id;
+    addRow('昵称', row.nickname); addRow('账号', row.handle); addRow('状态', row.status); addRow('角色', row.role_label || '读者');
+    addRow('加入时间', fmtDateTime(row.joined_at));
+    if (row.bio) addRow('简介', row.bio);
+    return context;
+  }
+  if (targetType === 'message') {
+    const row = db.prepare(`SELECT m.*, c.id AS conversation_id, su.nickname AS sender_name, ru.nickname AS recipient_name
+        FROM messages m LEFT JOIN conversations c ON c.id=m.conversation_id
+        LEFT JOIN users su ON su.id=m.sender_id
+        LEFT JOIN conversation_members cm ON cm.conversation_id=m.conversation_id AND cm.user_id<>m.sender_id
+        LEFT JOIN users ru ON ru.id=cm.user_id WHERE m.id=?`).get(targetId);
+    if (!row) return context;
+    context.found = true; context.label = String(row.body || '').slice(0, 120);
+    context.title = '私信消息'; context.author = row.sender_name || '未知用户'; context.authorUserId = row.sender_id || null;
+    addRow('发送者', context.author); addRow('接收者', row.recipient_name || '—'); addRow('时间', fmtDateTime(row.created_at));
+    context.content = limitContent(row.body || '');
+    return context;
+  }
+  if (targetType === 'identity') {
+    const row = db.prepare(`SELECT i.*, u.nickname AS owner_name FROM identities i LEFT JOIN users u ON u.id=i.owner_id WHERE i.id=?`).get(targetId);
+    if (!row) return context;
+    context.found = true; context.label = row.name; context.title = row.name; context.author = row.owner_name || '未知用户';
+    context.authorUserId = row.owner_id || null;
+    addRow('身份', row.name); addRow('类型', row.kind === 'virtual' ? '虚拟身份' : '本尊'); addRow('所有者', row.owner_name || '未知');
+    addRow('状态', row.frozen_at ? '已冻结' : row.deleted_at ? '已删除' : '正常');
+    if (row.bio) addRow('简介', row.bio);
+    return context;
+  }
+  if (targetType === 'journal') {
+    const row = db.prepare('SELECT * FROM journals WHERE id=?').get(targetId);
+    if (!row) return context;
+    context.found = true; context.label = row.season; context.title = row.season;
+    addRow('期号', row.issue_no); addRow('主题', row.theme); addRow('状态', row.status); addRow('时间', fmtDateTime(row.created_at));
+    if (row.intro) context.content = limitContent(row.intro);
+    return context;
+  }
+  return context;
+}
+function adminArticleDetailJson(row) {
+  const tags = db.prepare('SELECT t.name FROM article_tags at JOIN tags t ON t.id=at.tag_id WHERE at.article_id=? ORDER BY at.position').all(row.id).map((x) => x.name);
+  const cited = db.prepare(`SELECT r.target_article_id, target.article_no, target.title
+    FROM article_references r LEFT JOIN articles target ON target.id=r.target_article_id
+    WHERE r.article_id=?`).all(row.id);
+  const journal = row.journal_id ? db.prepare('SELECT season FROM journals WHERE id=?').get(row.journal_id) : null;
+  return {
+    id: row.id, no: row.article_no, title: row.title, subtitle: row.subtitle, abstract: row.abstract,
+    zone: row.zone, status: articleUiStatus(row), statusKey: row.status, qualityState: row.quality_state,
+    manualQualityState: row.manual_quality_state || null, pinned: !!row.pinned,
+    author: { id: row.author_owner_id, name: row.author_name || row.owner_name || '佚名', kind: row.author_kind || 'self' },
+    tags, body: parseJson(row.body_json, []), cited, reviewNote: row.review_note || '', journal: journal ? journal.season : null,
+    original: !!row.is_original, sourceUrl: row.source_url || null, download: !!row.download_allowed,
+    allowDebate: row.allow_debate !== 0, views: Number(row.views) || 0, up: Number(row.up_count) || 0, down: Number(row.down_count) || 0,
+    comments: Number(row.comment_count) || 0, date: fmtDate(row.published_at || row.created_at), createdAt: row.created_at,
+    updatedAt: row.updated_at, reviewedAt: row.last_reviewed_at || null, reviewedBy: row.last_reviewed_by || null,
+    wordCount: Number(row.word_count) || 0, file: row.file_id ? { id: row.file_id, name: row.file_name || '', mime: row.file_mime || '', size: Number(row.file_size) || 0 } : null,
+    revisions: articleRevisionSummary(row.id)
+  };
 }
 
 const REPORT_ACTIONS = {
@@ -220,13 +466,13 @@ function issueSanction(admin, userId, opts) {
   return moderationCall(() => moderation.issueSanction(admin.id, userId, opts));
 }
 function recalcQualityForRule(rule, admin) {
-  const rows = db.prepare(`SELECT a.id, a.title, a.up_count, a.down_count, a.quality_state, a.featured_override, i.owner_id
+  const rows = db.prepare(`SELECT a.id, a.title, a.up_count, a.down_count, a.quality_state, a.featured_override, a.manual_quality_state, i.owner_id
       FROM articles a JOIN identities i ON i.id=a.author_identity_id
       WHERE a.status='published' AND a.deleted_at IS NULL`).all();
   let changed = 0;
   const now = nowIso();
   for (const a of rows) {
-    const q = qualityFor(a.up_count, a.down_count, rule, a.featured_override);
+    const q = qualityFor(a.up_count, a.down_count, rule, a.featured_override, a.manual_quality_state);
     if (q.state === a.quality_state) continue;
     changed += 1;
     const eventType = q.state === 'featured' ? 'featured'
@@ -238,7 +484,7 @@ function recalcQualityForRule(rule, admin) {
       VALUES(?,?,?,?,?,?,?,?,?)`).run(a.id, eventType, a.quality_state, q.state, q.score, q.votes, rule.id, now, JSON.stringify({ by: admin.id }));
     if (['warning', 'locked', 'featured', 'unlocked'].includes(eventType)) {
       const label = eventType === 'featured' ? '精品' : eventType === 'warning' ? '预警' : eventType === 'locked' ? '锁定' : '恢复正常';
-      notify(a.owner_id, '评分', `《${a.title}》评分状态更新为${label}`, `新的评分规则生效后，这篇文章的评分状态已更新。`, `article.html?id=${a.id}`);
+      notify(a.owner_id, '系统', `《${a.title}》评分状态更新为${label}`, `新的评分规则生效后，这篇文章的评分状态已更新。`, `manuscripts.html?id=${a.id}`);
     }
   }
   return changed;
@@ -434,7 +680,7 @@ function mergeDuplicateAccounts(admin, source, target, reason, ctx) {
       if (!article) continue;
       const up = Math.max(0, (Number(article.up_count) || 0) - delta.up);
       const down = Math.max(0, (Number(article.down_count) || 0) - delta.down);
-      const quality = qualityFor(up, down, rule, article.featured_override);
+      const quality = qualityFor(up, down, rule, article.featured_override, article.manual_quality_state);
       db.prepare('UPDATE articles SET up_count=?, down_count=?, score=?, quality_state=?, updated_at=? WHERE id=?').run(
         up, down, quality.score, article.status === 'published' ? quality.state : article.quality_state, now, article.id
       );
@@ -632,14 +878,15 @@ function adminBootstrap(admin) {
     targetUserId: moderation.getTargetUserId(r.target_type, r.target_id),
     type: r.reason_code, reporter: r.reporter_label_snapshot || '用户', reason: r.reason_text || '',
     time: fmtDateTime(r.created_at).slice(5, 16), status: r.status === 'open' ? '待处理' : r.status === 'assigned' ? '处理中' : r.status === 'resolved' ? '已处理' : r.status === 'dismissed' ? '已驳回' : '已关闭',
-    priority: r.priority || '中', assignee: r.assignee_admin_id, action: r.resolution || '', resolution: r.resolution || ''
+    priority: r.priority || '中', assignee: r.assignee_admin_id, action: r.resolution || '', resolution: r.resolution || '',
+    evidenceUrl: r.evidence_url || '', createdAt: r.created_at, priorityRaw: r.priority || '中'
   }));
   const appeals = db.prepare(`SELECT ap.*, u.nickname AS user_name FROM appeals ap LEFT JOIN users u ON u.id=ap.user_id ORDER BY ap.created_at DESC`).all().map((a) => ({
     id: a.id, user: a.user_name || '用户', userId: a.user_id, target: a.target_label_snapshot || a.target_id, targetId: a.target_id,
     targetType: a.target_type, sanctionId: a.sanction_id,
     reason: a.reason, time: fmtDateTime(a.created_at).slice(5, 16),
     status: a.status === 'open' ? '待复核' : a.status === 'reviewing' ? '处理中' : a.status === 'accepted' ? '已通过' : '已维持',
-    action: a.resolution || '', resolution: a.resolution || ''
+    action: a.resolution || '', resolution: a.resolution || '', evidenceUrl: a.evidence_url || '', createdAt: a.created_at
   }));
   const audit = db.prepare('SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 200').all().map(mapAuditRow);
   const messages = db.prepare('SELECT * FROM announcements ORDER BY created_at DESC').all().map((m) => {
@@ -694,7 +941,9 @@ function adminBootstrap(admin) {
       author: { id: isSelf ? a.author_owner_id : a.id, identityId: a.author_identity_id, name: a.author_name, kind: isSelf ? 'self' : 'virtual', avatar: a.author_avatar, color: a.author_color },
       up: Number(a.up_count) || 0, down: Number(a.down_count) || 0, views: Number(a.views) || 0,
       comments: Number(a.comment_count) || 0, date: fmtDate(a.published_at || a.created_at),
-      status: articleUiStatus(a), statusKey: a.status, qualityState: a.quality_state, tags: [],
+      status: articleUiStatus(a), statusKey: a.status, qualityState: a.quality_state,
+      manualQualityState: a.manual_quality_state || null, pinned: !!a.pinned, reviewNote: a.review_note || '',
+      hasBody: hasArticleBody(a), hasFile: !!a.source_file_id, createdAt: a.created_at, updatedAt: a.updated_at, tags: [],
       dateAdded: a.created_at
     };
   });
@@ -870,23 +1119,187 @@ function register(router) {
       LEFT JOIN files f ON f.id=a.source_file_id AND f.deleted_at IS NULL
       WHERE (a.id=? OR a.article_no=?) AND a.deleted_at IS NULL`).get(ctx.params.id, ctx.params.id);
     if (!row) throw new AppError(404, 'article_not_found', '文章不存在');
-    const tags = db.prepare('SELECT t.name FROM article_tags at JOIN tags t ON t.id=at.tag_id WHERE at.article_id=? ORDER BY at.position').all(row.id).map((x) => x.name);
-    const cited = db.prepare(`SELECT r.target_article_id, target.article_no, target.title
-      FROM article_references r LEFT JOIN articles target ON target.id=r.target_article_id
-      WHERE r.article_id=?`).all(row.id);
-    const journal = row.journal_id ? db.prepare('SELECT season FROM journals WHERE id=?').get(row.journal_id) : null;
-    return sendJson(ctx.res, 200, {
-      article: {
-        id: row.id, no: row.article_no, title: row.title, subtitle: row.subtitle, abstract: row.abstract,
-        zone: row.zone, status: articleUiStatus(row), statusKey: row.status, qualityState: row.quality_state,
-        author: { id: row.author_owner_id, name: row.author_name || row.owner_name || '佚名', kind: row.author_kind || 'self' },
-        tags, body: parseJson(row.body_json, []), cited, reviewNote: row.review_note || '', journal: journal ? journal.season : null,
-        original: !!row.is_original, sourceUrl: row.source_url || null, download: !!row.download_allowed,
-        views: Number(row.views) || 0, up: Number(row.up_count) || 0, down: Number(row.down_count) || 0, comments: Number(row.comment_count) || 0,
-        date: fmtDate(row.published_at || row.created_at), createdAt: row.created_at, updatedAt: row.updated_at,
-        file: row.file_id ? { id: row.file_id, name: row.file_name || '', mime: row.file_mime || '', size: Number(row.file_size) || 0 } : null
+    return sendJson(ctx.res, 200, { article: adminArticleDetailJson(row) });
+  });
+
+  router.add('PATCH', '/api/admin/articles/:id', async (ctx) => {
+    const admin = requireAdmin(ctx.req);
+    requirePermission(admin, 'content.write');
+    const row = db.prepare(`SELECT a.*, i.name AS author_name, i.kind AS author_kind, i.owner_id AS author_owner_id,
+        u.nickname AS owner_name, f.id AS file_id, f.original_name AS file_name, f.mime AS file_mime, f.size AS file_size
+      FROM articles a JOIN identities i ON i.id=a.author_identity_id
+      LEFT JOIN users u ON u.id=i.owner_id
+      LEFT JOIN files f ON f.id=a.source_file_id AND f.deleted_at IS NULL
+      WHERE a.id=? AND a.deleted_at IS NULL`).get(ctx.params.id);
+    if (!row) throw new AppError(404, 'article_not_found', '文章不存在');
+    const body = await readJsonBody(ctx.req);
+    const now = nowIso();
+    const reason = optionalString(body.reason || body.note, '操作说明', 1000);
+    const changeNote = optionalString(body.changeNote, '修订说明', 500);
+    const currentTags = db.prepare('SELECT t.name FROM article_tags at JOIN tags t ON t.id=at.tag_id WHERE at.article_id=? ORDER BY at.position').all(row.id).map((x) => x.name);
+    const currentBody = parseJson(row.body_json, null);
+    const currentBodyText = row.body_text || '';
+    let nextTitle = row.title;
+    let nextSubtitle = row.subtitle || '';
+    let nextAbstract = row.abstract;
+    let nextBody = currentBody;
+    let nextBodyText = currentBodyText;
+    let nextTags = currentTags;
+    if (body.title != null) nextTitle = requireString(body.title, '标题', 4, 120);
+    if (body.subtitle != null) nextSubtitle = optionalString(body.subtitle, '副标题', 200);
+    if (body.abstract != null) nextAbstract = requireString(body.abstract, '摘要', 8, 600);
+    if (body.body != null) {
+      const parsed = normalizeAdminBody(body.body);
+      nextBody = parsed.body;
+      nextBodyText = parsed.text;
+    }
+    if (body.tags != null) nextTags = normalizeAdminTags(body.tags);
+    const contentChanged = nextTitle !== row.title || nextSubtitle !== (row.subtitle || '')
+      || nextAbstract !== row.abstract || JSON.stringify(nextBody) !== JSON.stringify(currentBody)
+      || nextBodyText !== currentBodyText || JSON.stringify(nextTags) !== JSON.stringify(currentTags);
+    const hasBody = Array.isArray(nextBody) && nextBody.length > 0;
+    const hasFile = !!row.file_id;
+    let nextZone = row.zone;
+    let zoneChanged = false;
+    if (body.zone != null) {
+      nextZone = String(body.zone);
+      if (!['A', 'B', 'C', 'D', 'E'].includes(nextZone)) throw new AppError(422, 'validation_error', '分区不合法');
+      zoneChanged = nextZone !== row.zone;
+      if (zoneChanged && !reason) throw new AppError(422, 'reason_required', '调整分区必须填写操作说明');
+    }
+    let nextPinned = !!row.pinned;
+    let pinChanged = false;
+    if (body.pinned != null) {
+      if (![true, false, 0, 1].includes(body.pinned)) throw new AppError(422, 'validation_error', '置顶参数格式不正确');
+      nextPinned = !!body.pinned;
+      pinChanged = nextPinned !== !!row.pinned;
+    }
+    let nextStatus = row.status;
+    let statusChanged = false;
+    if (body.status != null) {
+      const requested = String(body.status);
+      if (!['published', 'hidden'].includes(requested)) throw new AppError(422, 'validation_error', '文章状态只能设为已发布或已下架');
+      if (requested !== row.status) {
+        if (requested === 'published' && row.status !== 'hidden') throw new AppError(422, 'invalid_status', '只有已下架文章可以恢复发布；待审核稿件请使用审核队列');
+        if (requested === 'hidden' && row.status !== 'published') throw new AppError(422, 'invalid_status', '只有已发布文章可以下架');
+        nextStatus = requested;
+        statusChanged = true;
+      }
+    }
+    let nextManual = row.manual_quality_state || null;
+    let manualProvided = false;
+    let manualChanged = false;
+    if (Object.prototype.hasOwnProperty.call(body, 'manualQuality')) {
+      manualProvided = true;
+      const requested = body.manualQuality;
+      if (requested == null || requested === '' || requested === 'auto') nextManual = null;
+      else if (['featured', 'normal', 'warning', 'locked'].includes(requested)) nextManual = requested;
+      else throw new AppError(422, 'validation_error', '质量状态不合法');
+      manualChanged = nextManual !== (row.manual_quality_state || null);
+      if (manualChanged && !reason) throw new AppError(422, 'reason_required', '人工调整质量状态必须填写操作说明');
+    }
+    if (nextPinned && nextStatus !== 'published') throw new AppError(422, 'invalid_status', '只有已发布文章可以置顶');
+    if (statusChanged && nextStatus === 'published' && !hasBody && !hasFile) throw new AppError(422, 'content_required', '文章缺少正文文件与正文内容，不能恢复发布');
+    if (body.body != null && !hasBody && !hasFile && ['published', 'pending'].includes(nextStatus)) throw new AppError(422, 'content_required', '文章必须保留正文文件或正文内容');
+    if (statusChanged && !reason) throw new AppError(422, 'reason_required', '调整文章状态必须填写操作说明');
+    const stateChanged = zoneChanged || pinChanged || manualChanged || statusChanged;
+    if (!contentChanged && !stateChanged) throw new AppError(422, 'no_changes', '没有可保存的修改');
+    const qualityRule = currentRule();
+    let nextQuality = row.quality_state;
+    let qualityChanged = false;
+    if (manualChanged) {
+      const q = qualityFor(row.up_count, row.down_count, qualityRule, row.featured_override, nextManual);
+      nextQuality = q.state;
+      qualityChanged = nextQuality !== row.quality_state;
+    }
+    if (statusChanged && nextStatus === 'published') {
+      const q = qualityFor(row.up_count, row.down_count, qualityRule, row.featured_override, nextManual);
+      if (q.state !== nextQuality) { nextQuality = q.state; qualityChanged = true; }
+    }
+    const version = (db.prepare('SELECT MAX(version_no) AS v FROM article_revisions WHERE article_id=?').get(row.id).v || 0) + 1;
+    const owner = db.prepare('SELECT owner_id FROM identities WHERE id=?').get(row.author_identity_id);
+    transaction(() => {
+      const sets = [];
+      const vals = [];
+      if (contentChanged) {
+        sets.push('title=?', 'subtitle=?', 'abstract=?', 'body_json=?', 'body_text=?', 'word_count=?');
+        vals.push(nextTitle, nextSubtitle, nextAbstract, hasBody ? JSON.stringify(nextBody) : null, nextBodyText,
+          (nextBodyText || '').replace(/\s/g, '').length);
+      }
+      if (zoneChanged) { sets.push('zone=?'); vals.push(nextZone); }
+      if (pinChanged) { sets.push('pinned=?'); vals.push(nextPinned ? 1 : 0); }
+      if (statusChanged) {
+        sets.push('status=?');
+        vals.push(nextStatus);
+        if (nextStatus === 'published') { sets.push('published_at=COALESCE(published_at, ?)'); vals.push(now); }
+      }
+      if (manualChanged) { sets.push('manual_quality_state=?'); vals.push(nextManual); }
+      if (qualityChanged) { sets.push('quality_state=?'); vals.push(nextQuality); }
+      if (reason && (manualChanged || statusChanged || zoneChanged)) {
+        sets.push('review_note=?', 'last_reviewed_at=?', 'last_reviewed_by=?');
+        vals.push(reason, now, admin.id);
+      }
+      sets.push('updated_at=?');
+      vals.push(now);
+      db.prepare(`UPDATE articles SET ${sets.join(', ')} WHERE id=?`).run(...vals, row.id);
+      if (contentChanged) {
+        replaceAdminTags(row.id, nextTags, now);
+        db.prepare(`INSERT INTO article_revisions(article_id, version_no, title, subtitle, abstract, body_json, references_text_json,
+            source_url, tags_json, change_note, created_by_user_id, created_at, status_at_creation)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+          row.id, version, nextTitle, nextSubtitle, nextAbstract, hasBody ? JSON.stringify(nextBody) : null,
+          row.references_text_json || '[]', row.source_url || null, JSON.stringify(nextTags),
+          changeNote || reason || '管理员编辑', admin.user_id || null, now, nextStatus
+        );
+      }
+      if (qualityChanged || manualChanged) {
+        const eventType = nextQuality === 'featured' ? 'featured' : nextQuality === 'warning' ? 'warning'
+          : nextQuality === 'locked' ? 'locked' : (['warning', 'locked'].includes(row.quality_state) ? 'unlocked' : 'normal');
+        db.prepare(`INSERT INTO quality_events(article_id, event_type, previous_state, new_state, score, votes, rule_version_id, created_at, meta_json)
+          VALUES(?,?,?,?,?,?,?,?,?)`).run(
+          row.id, eventType, row.quality_state, nextQuality,
+          qualityFor(row.up_count, row.down_count, qualityRule, row.featured_override, nextManual).score,
+          (Number(row.up_count) || 0) + (Number(row.down_count) || 0), qualityRule.id || null, now,
+          JSON.stringify({ trigger: 'admin', by: admin.id, manualQuality: nextManual, reason: reason || null })
+        );
+      }
+      const before = {
+        title: row.title, subtitle: row.subtitle || '', abstract: row.abstract, bodyPresent: Array.isArray(currentBody) && currentBody.length > 0,
+        zone: row.zone, status: row.status, quality: row.quality_state, manualQuality: row.manual_quality_state || null,
+        pinned: !!row.pinned, tags: currentTags, wordCount: Number(row.word_count) || 0
+      };
+      const after = {
+        title: nextTitle, subtitle: nextSubtitle, abstract: nextAbstract, bodyPresent: hasBody,
+        zone: nextZone, status: nextStatus, quality: nextQuality, manualQuality: nextManual,
+        pinned: nextPinned, tags: nextTags, wordCount: (nextBodyText || '').replace(/\s/g, '').length
+      };
+      if (contentChanged) addAudit(admin, '编辑文章', 'article', row.id, row.title, before, after, changeNote || reason || null, ctx.req);
+      if (zoneChanged) addAudit(admin, '调整文章分区', 'article', row.id, row.title, { zone: row.zone }, { zone: nextZone }, reason, ctx.req);
+      if (pinChanged) addAudit(admin, nextPinned ? '置顶文章' : '取消置顶', 'article', row.id, row.title, { pinned: !!row.pinned }, { pinned: nextPinned }, reason || null, ctx.req);
+      if (statusChanged) addAudit(admin, nextStatus === 'hidden' ? '下架文章' : '恢复文章', 'article', row.id, row.title, { status: row.status }, { status: nextStatus }, reason, ctx.req);
+      if (manualChanged) {
+        const label = nextManual ? ({ featured: '精品', normal: '正常', warning: '预警', locked: '锁定' }[nextManual]) : '自动判定';
+        addAudit(admin, `人工设置质量状态为${label}`, 'article', row.id, row.title, { manualQuality: row.manual_quality_state || null }, { manualQuality: nextManual, quality: nextQuality }, reason, ctx.req);
       }
     });
+    const ownerId = owner && owner.owner_id;
+    const link = `manuscripts.html?id=${encodeURIComponent(row.id)}`;
+    if (statusChanged) {
+      notify(ownerId, '系统', nextStatus === 'hidden' ? `《${row.title}》已被下架` : `《${row.title}》已恢复发布`,
+        (reason ? `编辑说明：${reason}。` : '') + '你可以在“我的稿件”查看处理记录与后续修改。', link);
+    }
+    if (manualChanged) {
+      const label = nextManual ? ({ featured: '精品', normal: '正常', warning: '预警', locked: '锁定' }[nextManual]) : '自动判定';
+      notify(ownerId, '系统', `《${row.title}》质量状态已人工调整为${label}`,
+        (reason ? `编辑说明：${reason}。` : '') + '你可以在“我的稿件”查看处理记录。', link);
+    }
+    const fresh = db.prepare(`SELECT a.*, i.name AS author_name, i.kind AS author_kind, i.owner_id AS author_owner_id,
+        u.nickname AS owner_name, f.id AS file_id, f.original_name AS file_name, f.mime AS file_mime, f.size AS file_size
+      FROM articles a JOIN identities i ON i.id=a.author_identity_id
+      LEFT JOIN users u ON u.id=i.owner_id
+      LEFT JOIN files f ON f.id=a.source_file_id AND f.deleted_at IS NULL
+      WHERE a.id=?`).get(row.id);
+    return sendJson(ctx.res, 200, { ok: true, article: adminArticleDetailJson(fresh), contentChanged, stateChanged });
   });
 
   router.add('POST', '/api/admin/articles/:id/review', async (ctx) => {
@@ -904,8 +1317,14 @@ function register(router) {
     let nextStatus = row.status, nextZone = row.zone, nextQuality = row.quality_state;
     let title, message;
     if (action === 'approve') {
+      const reviewFile = row.source_file_id
+        ? db.prepare('SELECT id FROM files WHERE id=? AND deleted_at IS NULL').get(row.source_file_id)
+        : null;
+      if (!hasArticleBody(row) && !reviewFile) {
+        throw new AppError(422, 'content_required', '该稿件既没有正文文件也没有正文内容，不能通过发布。请先让作者补充正文，或在文章管理中补录正文。');
+      }
       nextStatus = 'published';
-      const q = qualityFor(row.up_count, row.down_count, currentRule(), row.featured_override);
+      const q = qualityFor(row.up_count, row.down_count, currentRule(), row.featured_override, row.manual_quality_state);
       nextQuality = q.state;
       title = `你的文章《${row.title}》已通过审核`;
       message = `文章已在 ${row.zone} 区发布，现在可以被检索、阅读和引用。`;
@@ -913,12 +1332,12 @@ function register(router) {
       if (!reason) throw new AppError(422, 'reason_required', '打回文章必须填写原因');
       nextStatus = 'rejected';
       title = `你的文章《${row.title}》需要修改`;
-      message = '审核未通过：' + reason + '。你可以在个人主页查看并在修改后重新投稿。';
+      message = '审核未通过：' + reason + '。你可以在“我的稿件”查看审核意见，并在修改后重新投稿。';
     } else {
       if (row.zone !== 'A') throw new AppError(422, 'downgrade_only_a', '只有 A 区文章可以建议降区至 B 区');
       nextStatus = 'pending'; nextZone = 'B';
       title = `《${row.title}》建议降区至 B 区`;
-      message = (reason ? reason + ' ' : '') + '编辑建议将文章改投 B 区；请修改说明后重新送审。';
+      message = (reason ? reason + ' ' : '') + '编辑建议将文章改投 B 区；你可以在“我的稿件”查看意见，修改后重新送审。';
     }
     transaction(() => {
       db.prepare(`UPDATE articles SET status=?, zone=?, quality_state=?, published_at=CASE WHEN ?='published' THEN COALESCE(published_at, ?) ELSE published_at END,
@@ -931,7 +1350,7 @@ function register(router) {
         db.prepare(`DELETE FROM journal_submissions WHERE article_id=? AND status='pending'`).run(row.id);
       }
       const owner = db.prepare('SELECT i.owner_id FROM identities i WHERE i.id=?').get(row.author_identity_id);
-      notify(owner?.owner_id, '审核', title, message, `article.html?id=${row.id}`);
+      notify(owner?.owner_id, '审核', title, message, `manuscripts.html?id=${row.id}`);
       addAudit(admin, action === 'approve' ? '审核通过' : action === 'reject' ? '审核打回' : '建议降区', 'article', row.id, row.title, before,
         { status: nextStatus, zone: nextZone, quality: nextQuality, reason }, reason, ctx.req);
     });
@@ -947,6 +1366,49 @@ function register(router) {
       detail: reason || '未填写补充说明'
     });
     return sendJson(ctx.res, 200, { ok: true, articleId: row.id, status: nextStatus, zone: nextZone, quality: nextQuality });
+  });
+
+  router.add('GET', '/api/admin/community/:kind/:id/context', async (ctx) => {
+    const admin = requireAdmin(ctx.req);
+    const perms = adminPermissions(admin);
+    if (!(admin.role_id === 'role_super' || perms.includes('*') || perms.includes('community.read') || perms.includes('community.write'))) {
+      throw new AppError(403, 'forbidden', '当前管理员没有权限查看社区工单内容');
+    }
+    const kind = String(ctx.params.kind || '');
+    if (!['report', 'appeal'].includes(kind)) throw new AppError(422, 'validation_error', '工单类型不合法');
+    const table = kind === 'report' ? 'reports' : 'appeals';
+    const row = db.prepare(`SELECT * FROM ${table} WHERE id=?`).get(ctx.params.id);
+    if (!row) throw new AppError(404, 'record_not_found', kind === 'report' ? '举报记录不存在' : '申诉记录不存在');
+    const target = targetContext(row.target_type, row.target_id);
+    if (!target.label) target.label = row.target_label_snapshot || row.target_id;
+    let record;
+    let sanction = null;
+    if (kind === 'report') {
+      record = {
+        id: row.id, targetType: row.target_type, targetId: row.target_id, targetLabel: row.target_label_snapshot || '',
+        reporter: row.reporter_label_snapshot || '用户', reporterUserId: row.reporter_user_id || null,
+        type: row.reason_code, reason: row.reason_text || '', evidenceUrl: row.evidence_url || '',
+        status: row.status, priority: row.priority || '中', resolution: row.resolution || '', createdAt: row.created_at
+      };
+      target.userId = moderation.getTargetUserId(row.target_type, row.target_id);
+    } else {
+      const user = db.prepare('SELECT nickname, handle FROM users WHERE id=?').get(row.user_id);
+      record = {
+        id: row.id, userId: row.user_id, userName: user ? user.nickname : '用户', userHandle: user ? user.handle : '',
+        targetType: row.target_type, targetId: row.target_id, targetLabel: row.target_label_snapshot || '',
+        sanctionId: row.sanction_id || null, reason: row.reason || '', evidenceUrl: row.evidence_url || '',
+        status: row.status, resolution: row.resolution || '', createdAt: row.created_at, ruleVersion: row.rule_version || ''
+      };
+      if (row.sanction_id) {
+        const s = db.prepare('SELECT * FROM sanctions WHERE id=?').get(row.sanction_id);
+        if (s) sanction = {
+          id: s.id, type: s.type, scope: s.scope || '', targetId: s.target_id || '', reason: s.reason || '',
+          startAt: s.start_at || null, endAt: s.end_at || null, permanent: !!s.permanent, status: s.status,
+          hideHistory: !!s.hide_history, createdAt: s.created_at || null, revokedAt: s.revoked_at || null
+        };
+      }
+    }
+    return sendJson(ctx.res, 200, { kind, record, target, sanction });
   });
 
   router.add('POST', '/api/admin/reports/:id/resolve', async (ctx) => {
@@ -969,7 +1431,7 @@ function register(router) {
       const assignee = editor ? editor.id : admin.id;
       db.prepare(`UPDATE reports SET status='assigned', assignee_admin_id=?, resolution=?, handled_by_admin_id=?, updated_at=? WHERE id=?`)
         .run(assignee, resolution, admin.id, now, report.id);
-      notify(report.reporter_user_id, '举报', '举报工单已转交内容编辑', '你的举报已由社区管理员转交内容编辑进一步处理。', 'settings.html');
+      notify(report.reporter_user_id, '社区', '举报工单已转交内容编辑', '你的举报已由社区管理员转交内容编辑进一步处理。', 'settings.html');
       addAudit(admin, '转交举报', 'report', report.id, report.target_label_snapshot || report.target_id,
         { status: report.status }, { status: 'assigned', resolution, assignee }, note, ctx.req);
       return sendJson(ctx.res, 200, { ok: true, status: 'assigned', resolution, action });
@@ -1015,7 +1477,7 @@ function register(router) {
       const nextStatus = action === 'dismiss' ? 'dismissed' : 'resolved';
       db.prepare(`UPDATE reports SET status=?, resolution=?, handled_by_admin_id=?, resolved_at=?, updated_at=? WHERE id=?`)
         .run(nextStatus, resolution, admin.id, now, now, report.id);
-      notify(report.reporter_user_id, '举报', '你的举报工单已处理', `处理结果：${resolution}`, 'settings.html');
+      notify(report.reporter_user_id, '社区', '你的举报工单已处理', `处理结果：${resolution}`, 'settings.html');
       addAudit(admin, '举报处理：' + label, 'report', report.id, report.target_label_snapshot || report.target_id, before,
         { status: nextStatus, resolution, affected: !!info.affected }, note, ctx.req);
     });
@@ -1045,7 +1507,7 @@ function register(router) {
     const now = nowIso();
     if (action === 'assign') {
       db.prepare(`UPDATE appeals SET status='reviewing', resolution=?, handled_by_admin_id=?, updated_at=? WHERE id=?`).run(resolution, admin.id, now, appeal.id);
-      notify(appeal.user_id, '申诉', '你的申诉正在复核', '申诉材料已转交内容编辑进一步复核。', 'settings.html');
+      notify(appeal.user_id, '社区', '你的申诉正在复核', '申诉材料已转交内容编辑进一步复核。', 'settings.html');
       addAudit(admin, '转交申诉', 'appeal', appeal.id, appeal.target_label_snapshot || appeal.target_id,
         { status: appeal.status }, { status: 'reviewing', resolution }, note, ctx.req);
       return sendJson(ctx.res, 200, { ok: true, status: 'reviewing', action, resolution });
@@ -1060,14 +1522,14 @@ function register(router) {
       if (action === 'accept') {
         if (sanction) {
           moderationCall(() => moderation.revokeSanction(admin.id, sanction.id, resolution));
-          notify(appeal.user_id, '申诉', '申诉已通过，处罚已撤销', `处理结果：${resolution}`, 'settings.html');
+          notify(appeal.user_id, '社区', '申诉已通过，处罚已撤销', `处理结果：${resolution}`, 'settings.html');
         } else {
           moderation.recomputeUserStatus(appeal.user_id);
-          notify(appeal.user_id, '申诉', '申诉已通过', `处理结果：${resolution}`, 'settings.html');
+          notify(appeal.user_id, '社区', '申诉已通过', `处理结果：${resolution}`, 'settings.html');
         }
         restored = moderation.restoreContent(appeal.target_type, appeal.target_id);
       } else {
-        notify(appeal.user_id, '申诉', '申诉复核结果：维持原判', `处理结果：${resolution}`, 'settings.html');
+        notify(appeal.user_id, '社区', '申诉复核结果：维持原判', `处理结果：${resolution}`, 'settings.html');
       }
       db.prepare(`UPDATE appeals SET status=?, resolution=?, handled_by_admin_id=?, resolved_at=?, updated_at=? WHERE id=?`)
         .run(action === 'accept' ? 'accepted' : 'dismissed', resolution, admin.id, now, now, appeal.id);

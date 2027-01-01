@@ -22,7 +22,7 @@
   }
 
   function sortedDebates() {
-    const all = (d.articles || []).filter((a) => a.zone === 'D' && a.statusKey === 'published' && !SN.articleBlocked(a));
+    const all = (d.articles || []).filter((a) => a.zone === 'D' && SN.isPublicArticle(a) && !SN.articleBlocked(a));
     const meId = SN.auth.currentUserId();
     let list = all.slice();
     if (view === 'mine') {

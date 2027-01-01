@@ -196,6 +196,7 @@ CREATE TABLE IF NOT EXISTS articles (
   quality_state TEXT NOT NULL DEFAULT 'new'
     CHECK (quality_state IN ('new','normal','featured','warning','locked')),
   featured_override INTEGER CHECK (featured_override IN (0,1) OR featured_override IS NULL),
+  manual_quality_state TEXT CHECK (manual_quality_state IN ('featured','normal','warning','locked') OR manual_quality_state IS NULL),
   editor_featured INTEGER NOT NULL DEFAULT 0,
   pinned INTEGER NOT NULL DEFAULT 0,
   allow_debate INTEGER NOT NULL DEFAULT 1,
@@ -277,6 +278,7 @@ CREATE TABLE IF NOT EXISTS article_references (
   target_article_id TEXT REFERENCES articles(id) ON DELETE SET NULL,
   target_article_no TEXT,
   target_title_snapshot TEXT,
+  target_version_no INTEGER,
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_article_references_article ON article_references(article_id, relation);

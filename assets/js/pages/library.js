@@ -19,10 +19,18 @@
     page: Math.max(1, parseInt(params.get('page') || '1', 10) || 1)
   };
 
-  const base = d.articles.filter((a) => a.status !== '待审核' && a.status !== '锁定');
+  const base = d.articles.filter((a) => SN.isPublicArticle(a));
   const tagSet = new Set();
   base.forEach((a) => a.tags.forEach((t) => tagSet.add(t)));
   const tagList = Array.from(tagSet).map((t) => ({ name: t, count: base.filter((a) => matchesTag(a, t)).length })).sort((a, b) => b.count - a.count);
+  const libraryAuthors = new Set(base.map((a) => a.ownerUserId || (a.author && (a.author.id || a.author.name))).filter(Boolean)).size;
+  const zoneStats = {};
+  for (const article of base) {
+    if (!zoneStats[article.zone]) zoneStats[article.zone] = { count: 0, week: 0 };
+    zoneStats[article.zone].count++;
+    const time = new Date(article.publishedAt || article.date).getTime();
+    if (Number.isFinite(time) && REF.getTime() - time <= 7 * 86400000) zoneStats[article.zone].week++;
+  }
 
   function matchesTag(a, tag) {
     if (!tag || tag === 'all') return true;
@@ -34,6 +42,10 @@
   }
 
   function scoreBucket(a) {
+    const state = a.manualQualityState || a.qualityState;
+    if (state === 'featured') return 'gold';
+    if (state === 'warning' || state === 'locked') return 'warn';
+    if (state === 'normal' || state === 'new') return 'normal';
     const s = SN.score(a.up, a.down);
     if (s > 8) return 'gold';
     if (s < -5) return 'warn';
@@ -144,10 +156,13 @@
               <h1>${title}</h1>
               <p class="lead">${lead}</p>
             </div>
-            <div class="library-summary"><div><b>${SN.num(12846)}</b><span>篇文献</span></div><div><b>${SN.num(2317)}</b><span>位作者</span></div><div><b>12</b><span>期季刊</span></div></div>
+            <div class="library-summary"><div><b>${SN.num(base.length)}</b><span>篇公开文献</span></div><div><b>${SN.num(libraryAuthors)}</b><span>位作者</span></div><div><b>${d.journals.length}</b><span>期季刊</span></div></div>
           </div>
           <div class="zone-card-grid">
-            ${d.zones.map((z) => `<a class="zone-card" style="--zone-ink:var(--${z.color})" href="library.html?zone=${z.key}"><div><span class="letter">${z.key}</span><h3>${z.name}</h3><p>${z.desc.slice(0, 34)}…</p></div><div class="count">${SN.num(z.count)} 篇 · 本周 +${z.week}</div></a>`).join('')}
+            ${d.zones.map((z) => {
+              const stats = zoneStats[z.key] || { count: 0, week: 0 };
+              return `<a class="zone-card" style="--zone-ink:var(--${z.color})" href="library.html?zone=${z.key}"><div><span class="letter">${z.key}</span><h3>${z.name}</h3><p>${z.desc.slice(0, 34)}…</p></div><div class="count">${SN.num(stats.count)} 篇 · 本周 +${stats.week}</div></a>`;
+            }).join('')}
           </div>
         </div>
       </section>

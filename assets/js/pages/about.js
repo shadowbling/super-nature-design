@@ -39,11 +39,11 @@
           <section class="about-block" id="identities">
             <h2>分区与身份</h2>
             <div class="data-list">
-              <div class="data-row"><dt>A 区 · 严肃文献</dt><dd>仅本尊身份；审核要求较高；A 区未通过可降区至 B。</dd></div>
-              <div class="data-row"><dt>B 区 · 指点江山</dt><dd>本尊或虚拟身份；观点、暴论、分析；允许降区投稿。</dd></div>
-              <div class="data-row"><dt>C 区 · 设定分享</dt><dd>本尊或虚拟身份；wiki / 假文献格式；支持联合投稿。</dd></div>
-              <div class="data-row"><dt>D 区 · 论战约稿</dt><dd>身份类别须与目标文章作者一致：本尊对本尊，虚拟对虚拟。</dd></div>
-              <div class="data-row"><dt>E 区 · 轻松创作</dt><dd>本尊或虚拟身份；引用站内设定必须标注，不得干涉他人主时间线。</dd></div>
+              <div class="data-row"><dt>A 区 · 研究论文</dt><dd>仅本尊身份；审核要求较高；A 区未通过可改投 B 区。</dd></div>
+              <div class="data-row"><dt>B 区 · 评论与争鸣</dt><dd>本尊或虚拟身份；观点、评论、分析与行业观察；允许改投。</dd></div>
+              <div class="data-row"><dt>C 区 · 设定档案</dt><dd>本尊或虚拟身份；wiki / 假文献 / 档案格式；支持联合投稿。</dd></div>
+              <div class="data-row"><dt>D 区 · 论战与回应</dt><dd>身份类别须与目标文章作者一致：本尊对本尊，虚拟对虚拟。</dd></div>
+              <div class="data-row"><dt>E 区 · 衍生创作</dt><dd>本尊或虚拟身份；引用站内设定必须标注，不得干涉他人主时间线。</dd></div>
             </div>
           </section>
 

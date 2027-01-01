@@ -59,16 +59,34 @@
   SN.score = function (up, down) {
     const u = Number(up) || 0;
     const d = Number(down) || 0;
-    return 12.5 * (u - d) / (u + d + 15);
+    const rule = (data && data.scoring) || {};
+    const k = Number.isFinite(Number(rule.k)) ? Number(rule.k) : 12.5;
+    const c = Number.isFinite(Number(rule.c)) ? Number(rule.c) : 15;
+    return k * (u - d) / (u + d + c);
   };
 
-  SN.statusOf = function (up, down) {
+  SN.isPublicArticle = function (article) {
+    if (!article) return false;
+    if (article.statusKey) return article.statusKey === 'published' && article.status !== '锁定';
+    return !['待审核', '已退回', '已隐藏', '已撤回', '已删除', '草稿', '锁定'].includes(article.status);
+  };
+
+  SN.statusOf = function (up, down, manualState) {
     const votes = (Number(up) || 0) + (Number(down) || 0);
     const s = SN.score(up, down);
-    if (votes < 5) return { label: '新稿', tone: 'ink', cls: 'badge--ink', score: s };
-    if (s > 8) return { label: '精品', tone: 'gold', cls: 'badge--gold', score: s };
-    if (s < -8) return { label: '锁定', tone: 'danger', cls: 'badge', score: s };
-    if (s < -5) return { label: '预警', tone: 'warn', cls: 'badge', score: s };
+    const rule = (data && data.scoring) || {};
+    const min = Number.isFinite(Number(rule.min)) ? Number(rule.min) : 5;
+    const gold = Number.isFinite(Number(rule.gold)) ? Number(rule.gold) : 8;
+    const warn = Number.isFinite(Number(rule.warn)) ? Number(rule.warn) : -5;
+    const lock = Number.isFinite(Number(rule.lock)) ? Number(rule.lock) : -8;
+    if (manualState === 'featured') return { label: '精品', tone: 'gold', cls: 'badge--gold', score: s, manual: true };
+    if (manualState === 'locked') return { label: '锁定', tone: 'danger', cls: 'badge', score: s, manual: true };
+    if (manualState === 'warning') return { label: '预警', tone: 'warn', cls: 'badge', score: s, manual: true };
+    if (manualState === 'normal') return { label: '正常', tone: 'ink', cls: 'badge--ink', score: s, manual: true };
+    if (votes < min) return { label: '新稿', tone: 'ink', cls: 'badge--ink', score: s };
+    if (s > gold) return { label: '精品', tone: 'gold', cls: 'badge--gold', score: s };
+    if (s < lock) return { label: '锁定', tone: 'danger', cls: 'badge', score: s };
+    if (s < warn) return { label: '预警', tone: 'warn', cls: 'badge', score: s };
     return { label: '正常', tone: 'ink', cls: 'badge--ink', score: s };
   };
 
@@ -202,6 +220,7 @@
         '<div class="usermenu"><button class="user-chip" type="button" aria-haspopup="true">' + SN.avatar(meName, meColor, 'sm') + '<span>' + SN.esc(meName) + '</span>' + SN.icon('chevron') + '</button>' +
           '<div class="menu-pop"><div class="menu-head"><strong>' + SN.esc(meName) + '</strong><span>本尊身份 · ' + SN.esc(meRole) + '</span></div>' +
           '<a class="menu-link" href="profile.html">' + SN.icon('user') + '个人主页</a>' +
+          '<a class="menu-link" href="manuscripts.html">' + SN.icon('file') + '我的稿件</a>' +
           '<a class="menu-link" href="identities.html">' + SN.icon('layers') + '身份管理</a>' +
           '<a class="menu-link" href="favorites.html">' + SN.icon('bookmark') + '收藏夹</a>' +
           '<a class="menu-link" href="history.html">' + SN.icon('clock') + '浏览历史</a>' +
@@ -212,7 +231,7 @@
           '<button class="menu-link" type="button" data-action="logout">' + SN.icon('logout') + '退出登录</button></div></div>' +
         '<button class="icon-btn menu-btn" type="button" data-action="menu" aria-label="菜单">' + SN.icon('menu') + '</button>' +
       '</div></div>' +
-      '<nav class="mobile-nav" hidden aria-label="移动导航">' + links + '<a href="publish.html">投稿</a></nav></header>';
+      '<nav class="mobile-nav" hidden aria-label="移动导航">' + links + '<a href="publish.html">投稿</a><a href="manuscripts.html">我的稿件</a></nav></header>';
     return top + header;
   };
 
@@ -220,7 +239,7 @@
     return '<footer class="site-foot"><div class="container"><div class="foot-main">' +
       '<div><div class="foot-brand"><span class="brand-seal">SN</span><strong>SUPER NATURE</strong></div><p class="foot-intro">为虚构世界建立可引用的坐标。一个由作者、读者与编辑共同维护的虚构设定文献库。</p><p class="foot-fictional">本站所有文章、期刊、身份与事件均为虚构设定与创作示例，不构成真实出版物或学术记录。</p></div>' +
       '<div class="foot-col"><h4>探索</h4><a href="library.html">文献库</a><a href="journals.html">季刊</a><a href="channel.html">频道</a><a href="debate.html">论战大厅</a></div>' +
-      '<div class="foot-col"><h4>参与</h4><a href="publish.html">投稿</a><a href="identities.html">身份管理</a><a href="favorites.html">收藏夹</a><a href="history.html">浏览历史</a></div>' +
+      '<div class="foot-col"><h4>参与</h4><a href="publish.html">投稿</a><a href="manuscripts.html">我的稿件</a><a href="identities.html">身份管理</a><a href="favorites.html">收藏夹</a><a href="history.html">浏览历史</a></div>' +
       '<div class="foot-col"><h4>关于</h4><a href="about.html">关于本站</a><a href="about.html#scoring">评分规则</a><a href="about.html#faq">常见问题</a>' + (SN.apiMode ? '' : '<a href="review.html">评审索引</a>') + '</div>' +
       '</div><div class="foot-bottom"><span>© 2024–2026 Super Nature · 虚构设定文献库' + (SN.apiMode ? '' : ' · 设计原型 v3') + '</span><span class="fb-links">' + (SN.apiMode ? '' : '<a href="review.html">评审索引</a>') + '<a href="about.html#privacy">隐私</a><a href="about.html#terms">使用条款</a><a href="about.html#contact">联系编辑部</a></span></div></div></footer>';
   };
@@ -239,7 +258,7 @@
   SN.articleRow = function (a, index, opts) {
     opts = opts || {};
     const stats = SN.store ? SN.store.stats(a) : { up: a.up, down: a.down };
-    const status = SN.statusOf(stats.up, stats.down);
+    const status = SN.statusOf(stats.up, stats.down, a.manualQualityState);
     const s = status.score;
     const abs = a.abstract || '';
     const compact = opts.compact;

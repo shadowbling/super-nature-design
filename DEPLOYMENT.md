@@ -52,7 +52,9 @@ curl -fsSK https://www.supernaturelib.com/api/health
 /www/server/nginx/sbin/nginx -t
 ```
 
-如只更新前台静态文件，把新页面与 `assets/`、`admin/` 复制到 `/www/wwwroot/supernaturelib`，保留 `.well-known`，并确认文件属主为 `www:www`。页面引用静态资源时带有 `?v=20261229r20` 版本查询参数；更新 JS/CSS 后请同步更新这些版本号，避免用户浏览器使用旧缓存。
+如只更新前台静态文件，把新页面与 `assets/`、`admin/` 复制到 `/www/wwwroot/supernaturelib`，保留 `.well-known`，并确认文件属主为 `www:www`。页面引用静态资源时带有 `?v=20270101r21` 版本查询参数；更新 JS/CSS 后请同步更新这些版本号，避免用户浏览器使用旧缓存。
+
+后端启动时会执行幂等结构迁移：为 `articles` 增加 `manual_quality_state`，为 `article_references` 增加 `target_version_no`；旧引用会按目标文章当时的最高修订号补齐。升级前仍应备份 `var/`，并确认新版本重启后的 `/api/health` 与数据库表结构。
 
 ## 邮件服务（腾讯云 SES）
 

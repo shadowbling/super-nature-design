@@ -18,8 +18,11 @@ export default defineEventHandler(async (event) => {
     throw apiError(410, '上传任务已过期，请重新选择文件', 'upload_expired')
   }
   if (!Number.isInteger(index) || index < 0 || index >= Number(session.total_chunks)) throw apiError(422, '分片编号不正确', 'invalid_chunk')
-  const raw = await readRawBody(event)
-  const buffer = Buffer.isBuffer(raw) ? raw : Buffer.from(raw || '')
+  // Pass false to receive the original bytes. h3 defaults readRawBody() to
+  // UTF-8 text, which replaces invalid byte sequences in binary files and
+  // makes the merged file larger than the size recorded at upload init.
+  const raw = await readRawBody(event, false)
+  const buffer = raw || Buffer.alloc(0)
   if (!buffer.length) throw apiError(422, '分片内容为空', 'empty_chunk')
   if (buffer.length > Number(session.chunk_size)) throw apiError(413, '分片过大', 'chunk_too_large')
   const dir = path.join(tempUploadRoot(), uploadId)

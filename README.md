@@ -83,8 +83,8 @@ node --env-file=.env .output/server/index.mjs     # 默认监听 3000，可用 P
 - 管理后台：仪表盘、审核队列（通过/退回/A 区降区）、文章管理（正文修改、分区、状态、质量、置顶、下载开关、论战开关、修订历史）、举报与申诉（目标内容预览与处置）、用户与身份、评分规则与版本历史、审计日志。
 - 旧站 `.html` 地址（如 `/article.html?id=...`、`/admin/review.html`）由服务端中间件 301 到新路由。
 
-旧站部分社交类页面（私信会话、关注/拉黑、旧身份主页）与部分管理页（旧角色管理、站内信、季刊编辑）在新界面中不再单独提供；其历史数据仍完整保留在 MySQL 对应表中，见 `DATA_COMPATIBILITY.md`。
+旧站部分社交类页面（私信会话、关注/拉黑、旧身份主页）与部分管理页（旧角色管理、站内信、季刊编辑）在新界面中不再单独提供；其历史数据仍完整保留在 MySQL 对应表中，见 [数据兼容说明](DATA_COMPATIBILITY.md)。
 
 ## 数据与备份
 
-数据库与上传目录是全部生产数据。升级或迁移前应同时备份 MySQL（含 `upload_sessions`）和 `SN_UPLOAD_DIR`。表结构与迁移说明见 `DATA_COMPATIBILITY.md`，生产部署见 `DEPLOYMENT.md`。
+数据库与上传目录是全部生产数据。升级或迁移前应同时备份 MySQL（含 `upload_sessions`）和 `SN_UPLOAD_DIR`。表结构与迁移说明见 [数据兼容说明](DATA_COMPATIBILITY.md)，生产部署见 [生产部署](DEPLOYMENT.md)。

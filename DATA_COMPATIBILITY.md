@@ -38,3 +38,11 @@
 ## 管理后台
 
 管理员账号沿用旧 `admins`/`admin_roles` 表。后台登录 Cookie 为 `sn_admin_sid`，与前台 `sn_sid` 分离。生产管理员口令沿用旧站保存的口令文件，不写入代码仓库。
+
+## 本次生产迁移记录（2027-01-01）
+
+- 旧 SQLite 停写后用 `.backup` 生成一致性快照，`PRAGMA integrity_check` 结果为 `ok`。
+- 迁移 613 行、46 张旧表；目标库包含 `upload_sessions` 共 47 张表。迁移脚本逐表比对行数通过（`MIGRATION_OK`）。
+- 迁移时文章 23 篇、用户 16 个；旧上传目录为空，`files` 表 0 行。上线后以完整分片上传链路做了临时文件写入并已清理，生产 `files` 表恢复为 0 行。
+- 迁移后已删除生产上的旧静态站、旧 Node API、旧 SQLite 文件、旧 Nginx include 与宝塔旧站点/Node 项目记录；其余两个无关 Node 项目未改动。
+- 旧库、旧上传目录、旧代码、旧配置及迁移后的 MySQL 备份均保存在 `/root/supernature-vue-backup-20270101-205209`。
